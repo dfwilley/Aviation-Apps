@@ -52,6 +52,14 @@ struct ComposerView: View {
         return fromFile.isEmpty ? [.init(id: HangarData.ownerId, name: settings.displayOwner, ap: nil)] : fromFile
     }
 
+    /// Recurring Maintenance items from the Access data file.
+    private var recurringChoices: [HangarData.RecurringItem] { store.hangarData.recurringChoices }
+
+    private var recurringSummary: String {
+        guard entry.recurringId > 0 else { return "None" }
+        return recurringChoices.first { $0.id == entry.recurringId }?.name ?? "#\(entry.recurringId)"
+    }
+
     /// The Equipment list from the Access data file (empty until a file carries one).
     private var equipment: [HangarData.Equipment] { store.hangarData.equipment ?? [] }
 
@@ -159,19 +167,27 @@ struct ComposerView: View {
             clearJob()
             return
         }
+        // What came with a standard job goes; equipment and a recurring item picked by hand stay.
+        if isStandardJob(entry.job) {
+            entry.equipmentIds = []
+            entry.recurringId = 0
+        }
         entry.job = name
-        // Equipment that came with a standard job goes; equipment picked by hand stays.
-        if entry.recurringId != 0 { entry.equipmentIds = [] }
-        entry.recurringId = 0
         let current = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if jobs.contains(where: { $0.entry == current }) { entry.text = "" }
         status = nil
     }
 
+    private func isStandardJob(_ name: String) -> Bool {
+        jobs.contains { $0.name == name }
+    }
+
     private func clearJob() {
+        if isStandardJob(entry.job) {
+            entry.equipmentIds = []
+            entry.recurringId = 0
+        }
         entry.job = ""
-        if entry.recurringId != 0 { entry.equipmentIds = [] }
-        entry.recurringId = 0
         status = nil
     }
 
@@ -255,6 +271,33 @@ struct ComposerView: View {
                             .foregroundStyle(Theme.muted)
                     }
                     .field()
+                }
+            }
+
+            if linked, !recurringChoices.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    FieldLabel(text: "Recurring maintenance item")
+                    Menu {
+                        Button("None") { entry.recurringId = 0 }
+                        ForEach(recurringChoices) { item in
+                            Button(item.name) { entry.recurringId = item.id }
+                        }
+                    } label: {
+                        HStack {
+                            Text(recurringSummary)
+                                .font(Theme.body())
+                                .foregroundStyle(Theme.ink)
+                                .multilineTextAlignment(.leading)
+                            Spacer()
+                            Image(systemName: "chevron.up.chevron.down")
+                                .foregroundStyle(Theme.muted)
+                        }
+                        .field()
+                    }
+                    .accessibilityLabel("Recurring maintenance item, \(recurringSummary). Tap to change.")
+                    Text("Access marks this item complete when the entry is imported.")
+                        .font(Theme.body(13, relativeTo: .footnote))
+                        .foregroundStyle(Theme.muted)
                 }
             }
 

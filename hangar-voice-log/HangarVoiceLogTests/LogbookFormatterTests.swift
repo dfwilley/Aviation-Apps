@@ -114,6 +114,33 @@ final class LogbookFormatterTests: XCTestCase {
         XCTAssertNil(data.equipment?.last?.detail)
     }
 
+    func testRecurringChoicesComeFromTheFullList() throws {
+        let json = """
+        {
+          "schema": 1,
+          "generatedAt": "2026-11-29T13:00:00Z",
+          "maintainers": [],
+          "jobs": [{"recurringId": 3, "name": "Oil Change", "entry": "Oil and filter change.", "laborHours": 1.0}],
+          "recurring": [{"id": 3, "name": "Oil Change"}, {"id": 9, "name": "Brake Inspection"}]
+        }
+        """
+        let data = try HangarData.decode(Data(json.utf8))
+        XCTAssertEqual(data.recurringChoices.map(\.id), [9, 3])
+    }
+
+    func testRecurringChoicesFallBackToStandardJobs() throws {
+        let json = """
+        {
+          "schema": 1,
+          "generatedAt": "2026-10-30T13:00:00Z",
+          "maintainers": [],
+          "jobs": [{"recurringId": 3, "name": "Oil Change", "entry": "Oil and filter change.", "laborHours": 1.0}]
+        }
+        """
+        let data = try HangarData.decode(Data(json.utf8))
+        XCTAssertEqual(data.recurringChoices, [HangarData.RecurringItem(id: 3, name: "Oil Change")])
+    }
+
     func testOlderDataFileHasNoEquipmentList() throws {
         let json = """
         {"schema": 1, "generatedAt": "2026-10-30T13:00:00Z", "maintainers": [], "jobs": []}

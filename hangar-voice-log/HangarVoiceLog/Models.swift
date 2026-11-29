@@ -28,6 +28,12 @@ struct HangarData: Codable, Equatable {
         var id: Int { recurringId }
     }
 
+    /// One row of the Recurring Maintenance table, for the "Recurring maintenance item" selector.
+    struct RecurringItem: Codable, Equatable, Identifiable, Hashable {
+        var id: Int
+        var name: String
+    }
+
     /// One row of the Equipment table, for the "Affected equipment" picker.
     struct Equipment: Codable, Equatable, Identifiable, Hashable {
         var id: Int
@@ -45,6 +51,9 @@ struct HangarData: Codable, Equatable {
     var jobs: [Job]
     /// Missing in data files made before the equipment picker was added.
     var equipment: [Equipment]? = nil
+    /// Every row of the Recurring Maintenance table, including ones with no
+    /// standard wording. Missing in data files made before the selector was added.
+    var recurring: [RecurringItem]? = nil
 }
 
 extension HangarData {
@@ -80,6 +89,13 @@ extension HangarData {
         maintainers: [],
         jobs: []
     )
+
+    /// What the "Recurring maintenance item" selector offers: the full list when the
+    /// data file has one, otherwise the standard jobs that came from Access.
+    var recurringChoices: [RecurringItem] {
+        let items = recurring ?? jobs.filter { $0.recurringId > 0 }.map { RecurringItem(id: $0.recurringId, name: $0.name) }
+        return items.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 
     static func decode(_ data: Data) throws -> HangarData {
         let decoder = JSONDecoder()

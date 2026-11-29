@@ -33,6 +33,9 @@ The file carries the last Hobbs reading, the maintainers, the standard jobs and
 the equipment list (ID, part, manufacturer and model; no serial numbers). The
 equipment list feeds the "Affected equipment" picker, and the picked IDs go out
 in the `EquipmentIDs` column of `Claude Logbook Import.txt`.
+It also carries every Recurring Maintenance item (ID and name) for the
+"Recurring maintenance item" selector, whose pick goes out in the `RecurringID`
+column.
 
 The owner confirmed on November 26, 2026 that the "Affected equipment" picker
 works on the phone.
