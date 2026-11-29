@@ -124,9 +124,10 @@ inline void drawBoard(Adafruit_GFX& gfx, const BoardData& b, bool hasRed) {
     return lw + 14 + p.width(&FreeSansBold9pt7b, it.value) <= R1 - R0;
   };
   auto rowH = [&](const Line& it) { return fitsOne(it) ? 23 : 42; };
+  auto rowHP = [&](const Line& it) { return fitsOne(it) ? 20 : 38; };   // pilot lines are set closer together
   // Budget the space so the pilot section always shows; trim the least urgent aircraft items if needed.
-  int fixed = 26 + (b.tachLine.empty() ? 0 : 21) + 8 + 26 + 4, pilotH = 0;
-  for (auto& it : b.pilot) pilotH += rowH(it);
+  int fixed = 26 + (b.tachLine.empty() ? 0 : 21) + (b.listNote.empty() ? 0 : 21) + 8 + 24 + 4, pilotH = 0;
+  for (auto& it : b.pilot) pilotH += rowHP(it);
   if (b.pilot.empty()) pilotH = 24;
   int roomA = (bottom - 66) - fixed - pilotH, usedA = 0; size_t showA = 0;
   for (size_t i = 0; i < b.aircraft.size(); i++) {
@@ -135,16 +136,17 @@ inline void drawBoard(Adafruit_GFX& gfx, const BoardData& b, bool hasRed) {
     usedA += h; showA++;
   }
   y = 66;
-  auto row = [&](const Line& it) {
+  auto row = [&](const Line& it, bool tight = false) {
     uint16_t col = it.alert ? p.alertColor() : C_BLACK;
     int nx = R0; if (it.alert) nx = p.alertMark(nx, y - 2);
     p.text(it.alert ? &FreeSansBold9pt7b : &FreeSans9pt7b, nx, y, it.label, col);
-    if (!fitsOne(it)) y += 19;
+    if (!fitsOne(it)) y += tight ? 18 : 19;
     p.textRight(&FreeSansBold9pt7b, R1, y, it.value, col);
-    y += 23;
+    y += tight ? 20 : 23;
   };
   p.text(&FreeSansBold12pt7b, R0, y + 2, "Aircraft", C_BLACK); y += 26;
   if (!b.tachLine.empty()) { p.text(&FreeSans9pt7b, R0, y, b.tachLine, C_BLACK); y += 21; }
+  if (!b.listNote.empty()) { int nx = p.alertMark(R0, y - 2); p.text(&FreeSansBold9pt7b, nx, y, b.listNote, p.alertColor()); y += 21; }
   if (b.aircraft.empty()) { p.text(&FreeSans9pt7b, R0, y, "Nothing set up yet", C_BLACK); y += 23; }
   for (size_t i = 0; i < showA; i++) row(b.aircraft[i]);
   if (showA < b.aircraft.size()) {
@@ -154,9 +156,9 @@ inline void drawBoard(Adafruit_GFX& gfx, const BoardData& b, bool hasRed) {
     p.text(&FreeSans9pt7b, R0, y, more, hiddenAlert ? p.alertColor() : C_BLACK); y += 20;
   }
   y += 8;
-  p.text(&FreeSansBold12pt7b, R0, y + 2, "Pilot", C_BLACK); y += 26;
+  p.text(&FreeSansBold12pt7b, R0, y + 2, "Pilot", C_BLACK); y += 24;
   if (b.pilot.empty()) { p.text(&FreeSans9pt7b, R0, y, "Nothing set up yet", C_BLACK); y += 23; }
-  for (auto& it : b.pilot) { if (y > bottom) break; row(it); }
+  for (auto& it : b.pilot) { if (y > bottom) break; row(it, true); }
   if (!b.note.empty() && y + 44 <= bottom) {
     y += 6; p.text(&FreeSansBold12pt7b, R0, y + 2, "Note", C_BLACK); y += 24;
     for (auto& ln : p.wrap(&FreeSans9pt7b, b.note, R1 - R0)) { if (y > bottom) break; p.text(&FreeSans9pt7b, R0, y, ln, C_BLACK); y += 19; }
