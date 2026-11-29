@@ -125,7 +125,7 @@ function gather(){['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(
  cfg.panel=+$('panel').value;cfg.pinPreset=+$('pinPreset').value;cfg.pins=cfg.pins||{};
  if(cfg.pinPreset==2)PINS.forEach(k=>cfg.pins[k]=parseInt($('pin_'+k).value));
  cfg.items=(cfg.items||[]).filter(it=>it.name&&it.name.trim())}
-function save(){gather();post('/api/config',cfg).then(r=>{msg(r.restart?'Saved. The board is restarting…':'Saved. The screen will update in about 30 seconds.','ok');if(r.restart)setTimeout(load,15000)})}
+function save(){if(lastImport)applyImport();gather();post('/api/config',cfg).then(r=>{msg(r.restart?'Saved. The board is restarting…':'Saved. The screen will update in about 30 seconds.','ok');if(r.restart)setTimeout(load,15000)})}
 function post(u,b){return fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(r=>r.json()).catch(()=>{msg('Could not reach the board','bad');return{}})}
 function refreshNow(){post('/api/refresh').then(()=>msg('Updating the screen…','ok'))}
 function doImport(){try{var c=JSON.parse($('io').value);Object.assign(cfg,c);fill();$('ioMsg').textContent='Imported. Check it over, then tap Save.';$('ioMsg').className='ok'}catch(e){$('ioMsg').textContent='That text isn\'t valid settings.';$('ioMsg').className='bad'}}
@@ -165,13 +165,13 @@ $('dbFile').addEventListener('change',function(){var f=this.files&&this.files[0]
   h+='</table>';
   if(res.skipped.length)h+='<p class="muted">Not included (no completion recorded): '+res.skipped.map(s=>esc(s.name)).join(', ')+'</p>';
   h+='<p class="muted">Anything showing overdue that you know is done? The database may not have the latest completion date. Untick it, or import and then fix the date under Due items.</p>';
-  h+='<button class="primary" onclick="applyImport()" style="width:100%">Use these items</button>';
+  h+='<button class="primary" onclick="applyImport()" style="width:100%">Use these items</button><p class="muted">Tapping Save at the bottom of the page also uses the ticked items.</p>';
   out.innerHTML=h;
  }).catch(e=>{out.innerHTML='<p class="bad">Couldn\'t read that file: '+esc(e&&e.message||e)+'. Make sure it\'s the _be.accdb file and that it has finished downloading.</p>'})});
 function applyImport(){if(!lastImport)return;var keep=(cfg.items||[]).filter(it=>it.src!='db');
  var pick=[];document.querySelectorAll('[data-imp]').forEach(cb=>{if(cb.checked)pick.push(lastImport.items[+cb.dataset.imp])});
  cfg.items=pick.map(it=>({name:it.name,group:'a',kind:it.kind,dueDate:it.dueDate||'',dueHours:it.dueHours||0,warnDays:it.warnDays||30,warnHours:it.warnHours||5,src:'db'})).concat(keep);
  if(lastImport.hobbs>(parseFloat($('tach').value)||0)){$('tach').value=lastImport.hobbs.toFixed(1);if(lastImport.hobbsDate)$('tachDate').value=lastImport.hobbsDate}
- renderItems();$('dbOut').innerHTML='<p class="ok">'+pick.length+' items added. Your own items (like pilot currency) were kept. Review below, then tap Save.</p>';$('items').scrollIntoView({behavior:'smooth'})}
+ lastImport=null;renderItems();$('dbOut').innerHTML='<p class="ok">'+pick.length+' items added. Your own items (like pilot currency) were kept. Review below, then tap Save.</p>';$('items').scrollIntoView({behavior:'smooth'})}
 load();
 </script></body></html>
