@@ -54,7 +54,11 @@ def build(db):
         links.setdefault(row["_Part"], []).append(int(row["Value"]))
 
     jobs = []
+    recurring = []
     for row in table(db, "Recurring Maintenance"):
+        # Every named item goes in the selector list, with or without standard wording.
+        if (row.get("Inspection") or "").strip():
+            recurring.append({"id": int(row["ID"]), "name": row["Inspection"].strip()})
         entry = (row.get("Logbook Entry") or "").strip()
         if not entry:
             continue
@@ -67,6 +71,7 @@ def build(db):
             "equipmentIds": sorted(set(links.get(row.get("Part") or "", []))),
         })
     jobs.sort(key=lambda j: j["recurringId"])
+    recurring.sort(key=lambda r: r["id"])
 
     maintainers = [
         {"id": int(r["ID"]), "name": r["Maintainer"].strip(), "ap": r.get("A&P") == "1"}
@@ -108,6 +113,7 @@ def build(db):
         "maintainers": maintainers,
         "jobs": jobs,
         "equipment": equipment,
+        "recurring": recurring,
     }
 
 
