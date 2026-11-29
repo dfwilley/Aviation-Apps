@@ -20,6 +20,14 @@ final class AppSettings: ObservableObject {
     static let privacyURL = URL(string: "https://dfwilley.github.io/Aviation-Apps/hangar-voice-log/privacy.html")!
     static let supportURL = URL(string: "https://dfwilley.github.io/Aviation-Apps/hangar-voice-log/support.html")!
 
+    /// The version (e.g. "2.0") and the build number set by the GitHub build.
+    static var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+    static var buildNumber: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+    }
+
     private enum Key {
         static let tail = "settings.tailNumber"
         static let model = "settings.model"
@@ -268,15 +276,24 @@ struct SettingsView: View {
     private var aboutCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             CardTitle(text: "About")
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Hangar Log, version \(AppSettings.appVersion)")
+                    .font(Theme.bodySemibold(16, relativeTo: .callout))
+                    .foregroundStyle(Theme.ink)
+                Text("Build \(AppSettings.buildNumber)")
+                    .font(Theme.data(15))
+                    .foregroundStyle(Theme.ink)
+                Text("The build number matches the \"Hangar Log build\" file name on the Releases page.")
+                    .font(Theme.body(13, relativeTo: .footnote))
+                    .foregroundStyle(Theme.muted)
+            }
+            .accessibilityElement(children: .combine)
             HStack(spacing: 10) {
                 Button("Privacy Policy") { openURL(AppSettings.privacyURL) }
                     .buttonStyle(HangarButtonStyle())
                 Button("Help & Support") { openURL(AppSettings.supportURL) }
                     .buttonStyle(HangarButtonStyle())
             }
-            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
-                .font(Theme.data(13, relativeTo: .caption))
-                .foregroundStyle(Theme.muted)
         }
         .card()
     }
