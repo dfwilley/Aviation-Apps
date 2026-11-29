@@ -74,6 +74,8 @@ jobs:
           sleep 8
           xcrun simctl io "$SIM_ID" screenshot build/screenshot-dark.png
 
+      # The build number shown in the app's About card is this run's number, the same number as in the
+      # release name ("Hangar Log build N"), so the owner can tell which file is on the phone.
       - name: Build unsigned app for iPhone
         run: |
           xcodebuild archive \
@@ -83,6 +85,7 @@ jobs:
             -sdk iphoneos \
             -destination "generic/platform=iOS" \
             -archivePath build/HangarVoiceLog.xcarchive \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
