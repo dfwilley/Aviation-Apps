@@ -71,11 +71,13 @@ jobs:
             out/esp32s3/*.merged.bin
 
       - name: Save the Pico W firmware file on the work branch
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        if: github.ref != 'refs/heads/main'
         run: |
           cp out/picow/HangarBoard.ino.uf2 hangar-board/firmware/hangarboard-picow.uf2
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add hangar-board/firmware/hangarboard-picow.uf2
           git diff --cached --quiet || git commit -m "Hangar Board: Pico W firmware file built from ${GITHUB_SHA::7}"
-          git push
+          # Another commit may have landed on the branch while this was compiling
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
