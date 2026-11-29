@@ -31,11 +31,14 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div id="dbOut" style="margin-top:8px"></div></div>
 
 <h2 id="feed">Automatic maintenance list</h2>
-<div class="card"><label for="feedUrl">Dropbox link to Hangar Board Data.json</label>
-<input id="feedUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.dropbox.com/scl/fi/...">
+<div class="card"><label for="feedUrl">Link to the Hangar Board Data file</label>
+<input id="feedUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.github.com/repos/...">
+<label for="feedKey" style="margin-top:8px">Access key (for a private GitHub link)</label>
+<input id="feedKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Leave empty to keep the saved key">
+<p id="feedKeyNote" class="muted" style="display:none">A key is saved on the board. <a href="#" onclick="feedForget();return false">Remove it</a></p>
 <div class="row" style="margin-top:8px"><button onclick="feedCheck()">Save link and check now</button></div>
 <p id="feedStatus" class="muted" style="margin-top:8px"></p>
-<p class="muted">With a link here, the board fetches the maintenance list by itself every two hours. The file is written each day from your maintenance database, so a job you sign off drops off the board by the next day. The board shows what is overdue first, then what is coming up, as far as the space allows. Items you typed yourself are kept. Changes you make by hand to database items below will be replaced at the next fetch. Clear the box and tap the button to turn this off.</p></div>
+<p class="muted">With a link here, the board fetches the maintenance list by itself every two hours. The file is written each day from your maintenance database, so a job you sign off drops off the board by the next day. The board shows what is overdue first, then what is coming up, as far as the space allows. Items you typed yourself are kept. Changes you make by hand to database items below will be replaced at the next fetch. Clear the link and tap the button to turn this off. The access key should be one that can only read that one repository; the board keeps it to itself and never shows it again.</p></div>
 
 <h2>Aircraft Hobbs time</h2>
 <div class="card"><div class="g2">
@@ -159,9 +162,10 @@ function mfbCheck(){post('/api/mfb/check').then(()=>{$('mfbStatus').textContent=
 function mfbOff(){post('/api/mfb/disconnect').then(()=>{$('mfbSecret').value='';mfbWas=null;mfbLoad()})}
 mfbLoad();
 var feedTimer=null,feedReload=false;
-function feedLoad(){fetch('/api/feed').then(r=>r.json()).then(f=>{var s=$('feedStatus');s.textContent=f.busy?'Fetching the file…':(f.status||'');s.className='muted '+(/^Working/.test(f.status||'')?'ok':f.status?'bad':'');
+function feedLoad(){fetch('/api/feed').then(r=>r.json()).then(f=>{var s=$('feedStatus');$('feedKeyNote').style.display=f.hasKey?'':'none';s.textContent=f.busy?'Fetching the file…':(f.status||'');s.className='muted '+(/^Working/.test(f.status||'')?'ok':f.status?'bad':'');
  clearTimeout(feedTimer);if(f.busy)feedTimer=setTimeout(feedLoad,3000);else if(feedReload){feedReload=false;load()}}).catch(()=>{})}
-function feedCheck(){post('/api/feed/check',{url:$('feedUrl').value.trim()}).then(()=>{$('feedStatus').textContent='Fetching the file…';feedReload=true;clearTimeout(feedTimer);feedTimer=setTimeout(feedLoad,3000)})}
+function feedForget(){post('/api/feed/check',{url:$('feedUrl').value.trim(),key:''}).then(()=>{feedReload=true;clearTimeout(feedTimer);feedTimer=setTimeout(feedLoad,3000)})}
+function feedCheck(){var b={url:$('feedUrl').value.trim()},k=$('feedKey').value.trim();if(k)b.key=k;post('/api/feed/check',b).then(()=>{$('feedKey').value='';$('feedStatus').textContent='Fetching the file…';feedReload=true;clearTimeout(feedTimer);feedTimer=setTimeout(feedLoad,3000)})}
 feedLoad();
 
 var lastImport=null;

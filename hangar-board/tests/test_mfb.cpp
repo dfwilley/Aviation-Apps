@@ -80,6 +80,11 @@ int main() {
   check("a pasted Dropbox link is turned into its download form", dropboxDirect(" https://www.dropbox.com/scl/fi/abc/Hangar%20Board%20Data.json?rlkey=k&st=s&dl=0 ") == "https://www.dropbox.com/scl/fi/abc/Hangar%20Board%20Data.json?rlkey=k&st=s&dl=1");
   check("a link without the dl part gets one", dropboxDirect("https://www.dropbox.com/scl/fi/abc/x.json?rlkey=k") == "https://www.dropbox.com/scl/fi/abc/x.json?rlkey=k&dl=1");
   check("only https links are accepted", dropboxDirect("http://example.com/x.json").empty() && dropboxDirect("").empty());
+  check("a GitHub link is left as pasted", dropboxDirect("https://api.github.com/repos/someone/data/contents/board.json") == "https://api.github.com/repos/someone/data/contents/board.json");
+  check("the access key goes to GitHub's address only", feedTakesKey("https://api.github.com/repos/someone/data/contents/board.json")
+    && !feedTakesKey("https://api.github.com.example.com/repos/x") && !feedTakesKey("https://www.dropbox.com/scl/fi/abc/x.json") && !feedTakesKey("https://example.com/https://api.github.com/repos/"));
+  check("a refused key gets a plain message", feedError(401, true).find("access key") != std::string::npos && feedError(404, true).find("no file") != std::string::npos
+    && feedError(404, false).find("(404)") != std::string::npos);
   const char* feedJson = "{\"schema\":1,\"generatedAt\":\"2026-11-29T13:05:00Z\",\"hobbs\":{\"value\":13.3,\"date\":\"2024-10-01\"},\"items\":["
     "{\"name\":\"Oil Change\",\"kind\":\"h\",\"dueHours\":50.0,\"warnHours\":5},"
     "{\"name\":\"ELT\",\"kind\":\"d\",\"dueDate\":\"2027-11-30\",\"warnDays\":60},"
