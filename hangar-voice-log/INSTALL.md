@@ -1,8 +1,10 @@
 # Installing Hangar Log on an iPhone
 
-Hangar Log is a personal app for N721NE. It isn't on the App Store. There are two ways to install it. Both use your paid Apple Developer account.
+Hangar Log is a personal app for N721NE. It isn't on the App Store. It is installed with **Sideloadly** from the Windows PC, using your paid Apple Developer account (Option 2 below).
 
-| | TestFlight (recommended) | Sideloadly |
+**TestFlight is switched off** (owner's choice, November 28, 2026). New builds are no longer uploaded there, and a TestFlight copy already on a phone stops opening 90 days after its upload. Option 1 is kept only for reference.
+
+| | TestFlight (switched off) | Sideloadly (use this) |
 |---|---|---|
 | Cable needed | No | Yes, every install and update |
 | How long a build works | 90 days per build; each new build restarts the 90 days | About 1 year |
@@ -11,11 +13,11 @@ Hangar Log is a personal app for N721NE. It isn't on the App Store. There are tw
 
 Use one method per phone. Both install the same app (same bundle ID, `com.dfwilley.hangarvoicelog`), so installing one replaces the other.
 
-## Option 1: TestFlight
+## Option 1: TestFlight (switched off)
 
 ### Get a new build to TestFlight
 
-Every change to `hangar-voice-log/` on `main` uploads a new build automatically. To upload one without a change:
+Builds are no longer uploaded automatically. If the owner asks for a TestFlight build again:
 
 1. Open https://github.com/dfwilley/Aviation-Apps/actions
 2. Click **Hangar Voice Log - upload to TestFlight** → **Run workflow** → **Run workflow**.

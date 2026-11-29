@@ -16,10 +16,10 @@ There's no Mac involved. GitHub Actions builds the app on GitHub's macOS machine
 
 - **Hangar Voice Log - build iPhone app** runs the tests and publishes an unsigned
   `HangarVoiceLog.ipa` on the Releases page, for Sideloadly.
-- **Hangar Voice Log - upload to TestFlight** signs the app and uploads it to
-  App Store Connect for TestFlight.
+- **Hangar Voice Log - upload to TestFlight** is switched off (November 28, 2026).
+  The owner installs with Sideloadly only. It can still be started by hand.
 
-Both run on every push to `main` that changes this folder. See
+The build workflow runs on every push to `main` that changes this folder. See
 [INSTALL.md](INSTALL.md) for installing either way.
 
 ## Data from Access

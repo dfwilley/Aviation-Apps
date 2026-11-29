@@ -5,12 +5,9 @@ name: Hangar Voice Log - upload to TestFlight
 # Build numbers start at 1001 so they stay higher than builds uploaded from the old Hangar-Voice-Log repo.
 # Needs these repository secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, APPLE_TEAM_ID.
 
+# SWITCHED OFF (November 28, 2026): the owner installs this app with Sideloadly only and does not want any more
+# TestFlight builds. It no longer runs on its own. It can only be started by hand; don't start it unless he asks.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'hangar-voice-log/**'
-      - '.github/workflows/hangar-voice-log-testflight.yml'
   workflow_dispatch:
 
 defaults:
