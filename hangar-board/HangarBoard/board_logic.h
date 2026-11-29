@@ -136,7 +136,9 @@ struct DueItem {
   std::string name; char group = 'a';      // 'a' aircraft, 'p' pilot
   char kind = 'd';                         // 'd' due date, 'h' Hobbs hours, 'b' both (whichever comes first)
   std::string dueDate; double dueHours = 0; int warnDays = 30; double warnHours = 5;
-  std::string src;                         // "db" = imported from the maintenance database
+  std::string src;                         // "db" = from the maintenance database, "mfb" = from MyFlightbook
+  std::string text;                        // fixed wording for a line with no date, such as "Not current" (always flagged)
+  bool expires = false;                    // pilot currency: once the date has passed, say "Not current"
 };
 struct Config {
   std::string tail = "N721NE", station = "KTUS", tz = "MST7";
@@ -147,6 +149,8 @@ struct Config {
   int refreshMin = 15, daCaution = 5000, staleMin = 90;
   double tach = 0; std::string tachDate;
   std::vector<DueItem> items; std::string note;
+  std::string feedUrl;           // private Dropbox link to "Hangar Board Data.json", written daily from the maintenance database
+  std::string feedDate;          // the day that file was made, as last read
 };
 
 // Which kind of board the program is running on.
@@ -197,6 +201,7 @@ inline std::string configToJson(const Config& c) {
   JsonObject p = d["pins"].to<JsonObject>(); p["cs"] = c.cs; p["dc"] = c.dc; p["rst"] = c.rst; p["busy"] = c.busy; p["sck"] = c.sck; p["mosi"] = c.mosi;
   d["refreshMin"] = c.refreshMin; d["daCaution"] = c.daCaution; d["staleMin"] = c.staleMin;
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
+  d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : c.items) {
     JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["group"] = std::string(1, it.group); o["kind"] = std::string(1, it.kind);
@@ -224,6 +229,8 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (!d["tach"].isNull()) c.tach = d["tach"].as<double>();
   if (d["tachDate"].is<const char*>()) c.tachDate = d["tachDate"].as<std::string>();
   if (d["note"].is<const char*>()) c.note = d["note"].as<std::string>();
+  if (d["feedUrl"].is<const char*>()) { c.feedUrl = d["feedUrl"].as<std::string>(); if (c.feedUrl.size() > 600) c.feedUrl.clear(); }
+  if (d["feedDate"].is<const char*>()) c.feedDate = d["feedDate"].as<std::string>();
   if (d["items"].is<JsonArray>()) {
     c.items.clear();
     for (JsonObject o : d["items"].as<JsonArray>()) {
@@ -319,29 +326,102 @@ inline std::string dateFromText(const std::string& s) {
   }
   return "";
 }
-// Read MyFlightbook's currency list and keep the medical and flight review lines as pilot due items.
+// Read MyFlightbook's currency list and make the Pilot lines: the medical date that comes first, the flight
+// review, and passenger and night currency. Other lines (tailwheel, instrument, aircraft) are left out.
+inline std::string lowerText(std::string s) { for (auto& ch : s) ch = tolower((unsigned char)ch); return s; }
 inline bool pickPilotDates(const char* currencyJson, std::vector<DueItem>& out) {
   JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
   f["Attribute"] = true; f["Value"] = true; f["CurrencyGroup"] = true;
   JsonDocument d; if (deserializeJson(d, currencyJson, DeserializationOption::Filter(filter))) return false;
   if (!d.is<JsonArray>()) return false;
   out.clear();
+  DueItem med, rev; std::vector<DueItem> pax, night;
+  auto pilotLine = [](const std::string& name, const std::string& date) { DueItem it; it.name = name; it.dueDate = date; it.group = 'p'; it.kind = 'd'; it.warnDays = 30; it.src = "mfb"; return it; };
   for (JsonObject o : d.as<JsonArray>()) {
-    JsonVariant g = o["CurrencyGroup"]; bool want;                 // MyFlightbook's groups: 2 = flight review, 6 = medical
-    if (g.is<const char*>()) { std::string n = g.as<std::string>(); want = n == "FlightReview" || n == "Medical"; }
-    else { int n = g | 0; want = n == 2 || n == 6; }
-    if (!want || out.size() >= 6) continue;
-    DueItem it; it.name = o["Attribute"] | std::string(""); it.dueDate = dateFromText(o["Value"] | std::string(""));
-    if (it.name.empty() || it.dueDate.empty()) continue;
-    it.group = 'p'; it.kind = 'd'; it.warnDays = 30; it.src = "mfb";
-    out.push_back(it);
+    JsonVariant g = o["CurrencyGroup"]; int grp;                   // MyFlightbook's groups: 1 = flight experience, 2 = flight review, 6 = medical
+    if (g.is<const char*>()) { std::string n = g.as<std::string>(); grp = n == "FlightExperience" ? 1 : n == "FlightReview" ? 2 : n == "Medical" ? 6 : 0; }
+    else grp = g | 0;
+    std::string name = o["Attribute"] | std::string(""), value = o["Value"] | std::string(""), date = dateFromText(value);
+    if (name.empty()) continue;
+    if (grp == 6 || grp == 2) {
+      DueItem& slot = grp == 6 ? med : rev;
+      if (!date.empty() && (slot.dueDate.empty() || date < slot.dueDate)) slot = pilotLine(grp == 6 ? "Medical" : "Flight review", date);
+    } else if (grp == 1) {
+      std::string low = lowerText(name); size_t dash = name.find(" - ");
+      bool isNight = low.find("night") != std::string::npos && low.find("vision") == std::string::npos;
+      bool isPax = !isNight && (dash == std::string::npos || low.find("passenger") != std::string::npos);
+      if (!isNight && !isPax) continue;
+      DueItem it = pilotLine(dash == std::string::npos ? name : name.substr(0, dash), date);   // keep the class ("ASEL") for now
+      it.warnDays = 14; it.expires = true;
+      if (date.empty()) it.text = "Not current";
+      (isNight ? night : pax).push_back(it);
+    }
   }
+  if (!med.dueDate.empty()) out.push_back(med);
+  if (!rev.dueDate.empty()) out.push_back(rev);
+  auto add = [&](std::vector<DueItem>& v, const char* label) {
+    for (auto& it : v) { if (out.size() >= 6) break; it.name = v.size() > 1 ? std::string(label) + " " + it.name : std::string(label); out.push_back(it); }
+    if (v.empty() && out.size() < 6) { DueItem it; it.name = label; it.group = 'p'; it.src = "mfb"; it.expires = true; it.text = "Not current"; out.push_back(it); }
+  };
+  add(pax, "Passengers"); add(night, "Night");
   return true;
 }
 // MyFlightbook's answer wins only when it is higher: a newer hand-typed value is never pulled back down.
 inline bool applyHobbs(Config& c, const HobbsPick& p, const std::string& today) {
   if (p.hobbs <= 0 || p.hobbs < c.tach + 0.05) return false;
   c.tach = p.hobbs; c.tachDate = p.date.empty() ? today : p.date; return true;
+}
+
+/* ---------------- maintenance list from the daily database file ---------------- */
+// The owner's daily task writes "Hangar Board Data.json" next to the maintenance database in Dropbox, and
+// the board reads it through a private Dropbox link. Turn a pasted share link into its direct-download form.
+inline std::string dropboxDirect(std::string url) {
+  while (!url.empty() && isspace((unsigned char)url.back())) url.pop_back();
+  while (!url.empty() && isspace((unsigned char)url[0])) url.erase(0, 1);
+  if (url.compare(0, 8, "https://") != 0) return "";
+  size_t p = url.find("dl=0");
+  if (p != std::string::npos && (url[p - 1] == '?' || url[p - 1] == '&')) url[p + 3] = '1';
+  else if (url.find("dl=1") == std::string::npos && url.find("dropbox.com") != std::string::npos) url += (url.find('?') == std::string::npos ? "?dl=1" : "&dl=1");
+  return url;
+}
+struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; };
+inline bool parseFeed(const char* json, Feed& out) {
+  JsonDocument d; if (deserializeJson(d, json)) return false;
+  if ((d["schema"] | 0) != 1 || !d["items"].is<JsonArray>()) return false;
+  out = Feed();
+  std::string made = d["generatedAt"] | std::string(""); int y, m, dd;
+  if (made.size() >= 10 && parseDate(made.substr(0, 10), y, m, dd)) out.date = made.substr(0, 10);
+  out.hobbs = d["hobbs"]["value"] | 0.0; out.hobbsDate = d["hobbs"]["date"] | std::string("");
+  for (JsonObject o : d["items"].as<JsonArray>()) {
+    if (out.items.size() >= 40) break;
+    DueItem it; it.name = o["name"] | std::string(""); if (it.name.empty()) continue;
+    if (it.name.size() > 40) it.name.resize(40);
+    it.group = 'a'; it.src = "db";
+    it.dueDate = o["dueDate"] | std::string(""); it.dueHours = o["dueHours"] | 0.0;
+    it.warnDays = o["warnDays"] | 30; it.warnHours = o["warnHours"] | 5.0;
+    bool hasD = parseDate(it.dueDate, y, m, dd), hasH = it.dueHours > 0;
+    if (!hasD && !hasH) continue;
+    if (!hasD) it.dueDate.clear();
+    it.kind = hasD && hasH ? 'b' : hasH ? 'h' : 'd';
+    out.items.push_back(it);
+  }
+  return true;
+}
+// Replace the database items on the board with the file's list. The owner's own items are kept, and the
+// Hobbs time only ever goes up. Returns true if anything changed.
+inline bool applyFeed(Config& c, const Feed& f) {
+  std::vector<DueItem> items = f.items;
+  for (auto& it : c.items) if (it.src != "db") items.push_back(it);
+  auto same = [](const DueItem& a, const DueItem& b) {
+    return a.name == b.name && a.group == b.group && a.kind == b.kind && a.dueDate == b.dueDate && a.src == b.src &&
+           fabs(a.dueHours - b.dueHours) < 0.05 && a.warnDays == b.warnDays && fabs(a.warnHours - b.warnHours) < 0.05;
+  };
+  bool changed = items.size() != c.items.size() || c.feedDate != f.date;
+  for (size_t i = 0; !changed && i < items.size(); i++) changed = !same(items[i], c.items[i]);
+  c.items = items; c.feedDate = f.date;
+  HobbsPick p; p.hobbs = f.hobbs; p.date = f.hobbsDate;
+  if (applyHobbs(c, p, f.date)) changed = true;
+  return changed;
 }
 
 /* ---------------- what the screen shows ---------------- */
@@ -353,6 +433,7 @@ struct BoardData {
   bool catAlert = false, windAlert = false, daAlert = false, ageAlert = false, visAlert = false, skyAlert = false;
   std::string rawTaf; TafAlert taf; bool haveTaf = false;
   std::vector<Line> aircraft, pilot; std::string tachLine; std::string note;
+  std::string listNote;          // warning shown when the daily maintenance file has stopped arriving
 };
 
 // Turn a METAR JSON response (array from aviationweather.gov) into display text.
@@ -420,7 +501,11 @@ inline void fillItems(BoardData& b, const Config& c, long todayDays) {
     Line l; l.label = it.name;
     bool useH = it.kind != 'd' && it.dueHours > 0 && c.tach > 0;
     int y, m, d; bool useD = it.kind != 'h' && parseDate(it.dueDate, y, m, d);
-    if (!useH && !useD) continue;
+    if (!useH && !useD) {
+      if (it.text.empty()) continue;
+      l.value = it.text; l.alert = true; l.sortKey = -(1L << 20);
+      (it.group == 'p' ? b.pilot : b.aircraft).push_back(l); continue;
+    }
     std::string hv, dv; bool ha = false, da = false, hOver = false, dOver = false; long hKey = 1L << 30, dKey = 1L << 30;
     if (useH) {
       double left = it.dueHours - c.tach;
@@ -430,7 +515,7 @@ inline void fillItems(BoardData& b, const Config& c, long todayDays) {
     }
     if (useD) {
       long left = daysFromCivil(y, m, d) - todayDays;
-      if (left < 0) { dv = "OVERDUE " + fmtDate(it.dueDate); da = dOver = true; }
+      if (left < 0) { dv = it.expires ? std::string("Not current") : "OVERDUE " + fmtDate(it.dueDate); da = dOver = true; }
       else if (left == 0) { dv = "DUE TODAY " + fmtDate(it.dueDate); da = true; }
       else if (left <= it.warnDays) { snprintf(t, sizeof t, "%ld day%s - ", left, left == 1 ? "" : "s"); dv = t + fmtDate(it.dueDate); da = true; }
       else dv = fmtDate(it.dueDate);
@@ -448,6 +533,9 @@ inline void fillItems(BoardData& b, const Config& c, long todayDays) {
   std::sort(b.aircraft.begin(), b.aircraft.end(), byDue); std::sort(b.pilot.begin(), b.pilot.end(), byDue);
   if (c.tach > 0) { snprintf(t, sizeof t, "Hobbs %.1f", c.tach); b.tachLine = t; if (!c.tachDate.empty()) b.tachLine += " (as of " + fmtDate(c.tachDate) + ")"; }
   b.note = c.note;
+  // The daily file is rewritten every day, so a week-old one means the task or the link has stopped working.
+  b.listNote.clear(); int fy, fm, fd;
+  if (!c.feedUrl.empty() && parseDate(c.feedDate, fy, fm, fd) && todayDays - daysFromCivil(fy, fm, fd) > 7) b.listNote = "List is from " + fmtDate(c.feedDate);
 }
 
 } // namespace hb

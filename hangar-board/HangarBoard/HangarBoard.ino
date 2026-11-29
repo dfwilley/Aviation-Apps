@@ -50,7 +50,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.4.1";
+static const char* FW_VERSION = "1.5.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -163,15 +163,23 @@ void showMessage(const char* title, const std::vector<std::string>& lines) {
 }
 
 /* ---------- network ---------- */
-bool httpGet(const String& url, std::string& out, int& code) {
-  WiFiClientSecure client; client.setInsecure();      // public weather data; certificate not pinned
-  HTTPClient http; http.setTimeout(15000); http.setUserAgent("HangarBoard/1.3 (e-paper status board)");
-  if (!http.begin(client, url)) { code = -1; return false; }
-  code = http.GET();
-  bool ok = code == 200;
-  if (ok) out = http.getString().c_str();
-  http.end();
-  return ok;
+bool httpGet(String url, std::string& out, int& code) {
+  static const char* wanted[] = {"Location"};
+  for (int hop = 0; hop < 5; hop++) {                 // Dropbox answers a share link by pointing to another address
+    WiFiClientSecure client; client.setInsecure();    // public weather data; certificate not pinned
+    HTTPClient http; http.setTimeout(15000); http.setUserAgent("HangarBoard/1.5 (e-paper status board)");
+    if (!http.begin(client, url)) { code = -1; return false; }
+    http.collectHeaders(wanted, 1);
+    code = http.GET();
+    if (code == 200) { out = http.getString().c_str(); http.end(); return true; }
+    String next = (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) ? http.header("Location") : String("");
+    http.end();
+    if (!next.length()) return false;
+    if (next.startsWith("/")) { int slash = url.indexOf('/', 8); next = (slash > 0 ? url.substring(0, slash) : url) + next; }
+    if (!next.startsWith("https://")) return false;
+    url = next;
+  }
+  return false;
 }
 
 int tzOffsetMin(time_t now) {
@@ -214,15 +222,16 @@ void loadMfb() {
   mfb.clientId = d["id"] | ""; mfb.secret = d["secret"] | ""; mfb.refresh = d["refresh"] | ""; mfb.access = d["access"] | ""; mfb.exp = d["exp"] | 0L;
   mfb.scope = d["scope"] | ""; mfb.pilot = d["pilot"] | false;
   for (JsonObject o : d["items"].as<JsonArray>()) {
-    DueItem it; it.name = o["n"] | std::string(""); it.dueDate = o["d"] | std::string(""); it.group = 'p'; it.kind = 'd'; it.warnDays = 30; it.src = "mfb";
-    if (!it.name.empty() && !it.dueDate.empty()) mfbPilot.push_back(it);
+    DueItem it; it.name = o["n"] | std::string(""); it.dueDate = o["d"] | std::string(""); it.group = 'p'; it.kind = 'd'; it.src = "mfb";
+    it.text = o["t"] | std::string(""); it.expires = o["e"] | false; it.warnDays = it.expires ? 14 : 30;
+    if (!it.name.empty() && (!it.dueDate.empty() || !it.text.empty())) mfbPilot.push_back(it);
   }
 }
 void saveMfb() {
   JsonDocument d; d["id"] = mfb.clientId; d["secret"] = mfb.secret; d["refresh"] = mfb.refresh; d["access"] = mfb.access; d["exp"] = mfb.exp;
   d["scope"] = mfb.scope; d["pilot"] = mfb.pilot;
   JsonArray a = d["items"].to<JsonArray>();
-  for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["n"] = it.name; o["d"] = it.dueDate; }
+  for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["n"] = it.name; o["d"] = it.dueDate; if (!it.text.empty()) o["t"] = it.text; if (it.expires) o["e"] = true; }
   String s; serializeJson(d, s);
 #if HB_PICO
   writeFile("/mfb.json", s);
@@ -306,10 +315,11 @@ void mfbPilotDates() {
   std::vector<DueItem> found;
   if (code != 200 || !pickPilotDates(out.c_str(), found)) { mfbStatus += String(" Pilot dates could not be read (") + code + ")."; return; }
   bool same = found.size() == mfbPilot.size();
-  for (size_t i = 0; same && i < found.size(); i++) same = found[i].name == mfbPilot[i].name && found[i].dueDate == mfbPilot[i].dueDate;
+  for (size_t i = 0; same && i < found.size(); i++) same = found[i].name == mfbPilot[i].name && found[i].dueDate == mfbPilot[i].dueDate && found[i].text == mfbPilot[i].text;
   if (!same) { mfbPilot = found; saveMfb(); wantUpdate = true; }
-  if (found.empty()) mfbStatus += " No medical or flight review date was found on MyFlightbook.";
-  else { mfbStatus += " Pilot dates: "; for (size_t i = 0; i < found.size(); i++) mfbStatus += String(i ? "; " : "") + found[i].name.c_str() + " " + fmtDate(found[i].dueDate).c_str(); mfbStatus += "."; }
+  mfbStatus += " Pilot: ";
+  for (size_t i = 0; i < found.size(); i++) mfbStatus += String(i ? "; " : "") + found[i].name.c_str() + " " + (found[i].dueDate.empty() ? found[i].text.c_str() : fmtDate(found[i].dueDate).c_str());
+  mfbStatus += ".";
 }
 
 void mfbCheck() {
@@ -348,6 +358,25 @@ void mfbCheck() {
     else mfbStatus = String("Connected. Hobbs ") + h + from + " is up to date." + when;
   }
   mfbPilotDates();
+}
+
+/* ---------- maintenance list from the daily database file ---------- */
+static const unsigned long FEED_EVERY_MS = 2UL * 3600000UL;
+unsigned long lastFeed = 0; bool wantFeed = false; String feedStatus;
+void feedCheck() {
+  wantFeed = false; lastFeed = millis();
+  if (cfg.feedUrl.empty()) { feedStatus = ""; return; }
+  std::string link = dropboxDirect(cfg.feedUrl);
+  if (link.empty()) { feedStatus = "That link doesn't look right. It should start with https://"; return; }
+  if (WiFi.status() != WL_CONNECTED) { feedStatus = "No Wi-Fi. The board will try again later."; return; }
+  std::string body; int code = 0; Feed feed;
+  if (!httpGet(String(link.c_str()), body, code)) { feedStatus = String("The file could not be fetched (") + code + "). The board will try again later."; return; }
+  if (!parseFeed(body.c_str(), feed)) { feedStatus = "The link opened, but it isn't a Hangar Board Data file."; return; }
+  body.clear();
+  if (applyFeed(cfg, feed)) { saveConfig(); wantUpdate = true; }
+  time_t now = time(nullptr); char t[40]; struct tm lt; localtime_r(&now, &lt); strftime(t, sizeof t, "%a %b %d %H%M", &lt);
+  feedStatus = String("Working. ") + (int)feed.items.size() + " items in the file made " + (feed.date.empty() ? "on an unknown date" : fmtDate(feed.date).c_str()) + ".";
+  if (timeOk) feedStatus += String(" Checked ") + t + ".";
 }
 
 /* ---------- the update cycle ---------- */
@@ -407,6 +436,16 @@ void setupServer() {
     if (oldTz != cfg.tz) { setenv("TZ", cfg.tz.c_str(), 1); tzset(); }
     sendJson(restart ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true,\"restart\":false}");
     if (restart) wantRestart = true; else wantUpdate = true;
+    wantFeed = true;                                            // the page may have sent back an older list
+  });
+  server.on("/api/feed", HTTP_GET, []() {
+    JsonDocument d; d["status"] = feedStatus; d["busy"] = wantFeed; d["date"] = cfg.feedDate;
+    std::string s; serializeJson(d, s); sendJson(s);
+  });
+  server.on("/api/feed/check", HTTP_POST, []() {                 // saves the link the page has in its box, then reads the file
+    JsonDocument d; deserializeJson(d, server.arg("plain"));
+    if (d["url"].is<const char*>()) { std::string u = d["url"].as<std::string>(); if (u.size() <= 600 && u != cfg.feedUrl) { cfg.feedUrl = u; if (u.empty()) cfg.feedDate.clear(); saveConfig(); wantUpdate = true; } }
+    wantFeed = true; sendJson("{\"ok\":true}");
   });
   server.on("/api/refresh", HTTP_POST, []() { wantUpdate = true; sendJson("{\"ok\":true}"); });
   server.on("/api/status", HTTP_GET, []() {
@@ -428,7 +467,7 @@ void setupServer() {
     JsonDocument d; d["clientId"] = mfb.clientId; d["hasSecret"] = mfb.secret.length() > 0; d["connected"] = mfb.refresh.length() > 0;
     d["busy"] = mfbCode.length() > 0 || wantMfb; d["status"] = mfbStatus; d["callback"] = MFB_RETURN; d["tach"] = cfg.tach; d["tachDate"] = cfg.tachDate;
     d["pilot"] = mfb.pilot; JsonArray a = d["pilotItems"].to<JsonArray>();
-    for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["dueDate"] = it.dueDate; }
+    for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["dueDate"] = it.dueDate; o["text"] = it.text; }
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/mfb/start", HTTP_POST, []() {                // returns the MyFlightbook approval address for the page to open
@@ -570,7 +609,7 @@ void setup() {
   liveServer = &server;                                        // settings page keeps answering while the screen draws
 #endif
   startTime();
-  wantUpdate = true; wantMfb = true;                            // read the Hobbs time before the first screen is drawn
+  wantUpdate = true; wantMfb = true; wantFeed = true;                            // read the Hobbs time before the first screen is drawn
 }
 
 void loop() {
@@ -582,6 +621,7 @@ void loop() {
   static unsigned long lastWifiCheck = 0;
   if (millis() - lastWifiCheck > 30000) { lastWifiCheck = millis(); keepWifi(); }
   if (mfbCode.length()) mfbExchange();
+  if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();
   if (wantUpdate || millis() - lastUpdate > (unsigned long)cfg.refreshMin * 60000UL) doUpdate();
   delay(5);

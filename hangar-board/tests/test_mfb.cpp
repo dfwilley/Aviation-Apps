@@ -45,26 +45,71 @@ int main() {
     check("the same Hobbs changes nothing", !applyHobbs(c, p, "2026-11-27") && c.tachDate == "2026-11-16"); }
   { Config c; HobbsPick p; p.hobbs = 50.0; check("a flight without a readable date is dated today", applyHobbs(c, p, "2026-11-27") && c.tachDate == "2026-11-27"); }
 
-  // Medical and flight review dates from MyFlightbook's currency list (made up). Groups: 1 flight experience, 2 flight review, 6 medical.
+  // Pilot lines from MyFlightbook's currency list (made up). Groups: 1 flight experience, 2 flight review, 6 medical.
   check("date inside text, US order", dateFromText("Current Until: 11/30/2027") == "2027-11-30" && dateFromText("Expired: 6/5/2025") == "2025-06-05");
   check("ISO date inside text", dateFromText("until 2027-01-09") == "2027-01-09");
   check("text without a date", dateFromText("Cannot determine without birth date").empty() && dateFromText("90 days / 3 landings").empty());
   const char* cur = "["
-    "{\"Attribute\":\"ASEL - Passengers\",\"Value\":\"Current Until: 1/15/2027\",\"Status\":2,\"CurrencyGroup\":1,\"Query\":{\"UserName\":\"x\"}},"
+    "{\"Attribute\":\"ASEL\",\"Value\":\"Current Until: 1/15/2027\",\"Status\":2,\"CurrencyGroup\":1,\"Query\":{\"UserName\":\"x\"}},"
+    "{\"Attribute\":\"ASEL - Night\",\"Value\":\"Expired: 12/30/2024\",\"Status\":0,\"CurrencyGroup\":1},"
+    "{\"Attribute\":\"ASEL - Tailwheel\",\"Value\":\"Current Until: 1/10/2027\",\"CurrencyGroup\":1},"
+    "{\"Attribute\":\"ASEL - Night Vision\",\"Value\":\"Current Until: 1/10/2027\",\"CurrencyGroup\":1},"
     "{\"Attribute\":\"Flight Review\",\"Value\":\"Current Until: 8/31/2028\",\"Status\":2,\"CurrencyGroup\":2},"
     "{\"Attribute\":\"N12345 - Annual\",\"Value\":\"Current Until: 3/31/2027\",\"Status\":2,\"CurrencyGroup\":3},"
-    "{\"Attribute\":\"Medical\",\"Value\":\"Expired: 6/30/2026\",\"CurrencyGroup\":6},"
-    "{\"Attribute\":\"Medical (BASICMED ONLY)\",\"Value\":\"Current Until: 2/28/2027\",\"Status\":1,\"CurrencyGroup\":\"Medical\"},"
+    "{\"Attribute\":\"Medical\",\"Value\":\"Current Until: 2/29/2028\",\"CurrencyGroup\":6},"
+    "{\"Attribute\":\"Medical Due (BasicMed)\",\"Value\":\"Current Until: 7/31/2027\",\"Status\":1,\"CurrencyGroup\":\"Medical\"},"
     "{\"Attribute\":\"Medical\",\"Value\":\"Cannot determine without birth date\",\"CurrencyGroup\":6},"
     "{\"Attribute\":\"No group\",\"Value\":\"Current Until: 1/1/2030\"}]";
   { std::vector<DueItem> v; bool ok = pickPilotDates(cur, v);
-    check("only medical and flight review lines are kept", ok && v.size() == 3);
-    check("flight review date", v.size() == 3 && v[0].name == "Flight Review" && v[0].dueDate == "2028-08-31" && v[0].group == 'p' && v[0].kind == 'd');
-    check("expired medical keeps its date", v.size() == 3 && v[1].name == "Medical" && v[1].dueDate == "2026-06-30");
-    check("group given by name also works", v.size() == 3 && v[2].dueDate == "2027-02-28");
+    check("four pilot lines: medical, flight review, passengers, night", ok && v.size() == 4);
+    check("the medical date that comes first is the one shown", v.size() == 4 && v[0].name == "Medical" && v[0].dueDate == "2027-07-31" && v[0].group == 'p' && v[0].kind == 'd');
+    check("flight review date", v.size() == 4 && v[1].name == "Flight review" && v[1].dueDate == "2028-08-31");
+    check("passenger currency comes from the plain class line", v.size() == 4 && v[2].name == "Passengers" && v[2].dueDate == "2027-01-15");
+    check("night currency is read; tailwheel and night vision are left out", v.size() == 4 && v[3].name == "Night" && v[3].dueDate == "2024-12-30");
     Config c; c.items = v; BoardData b; fillItems(b, c, daysFromCivil(2026, 11, 28));
-    check("they show under Pilot, soonest first, expired flagged", b.pilot.size() == 3 && b.aircraft.empty() && b.pilot[0].alert && b.pilot[0].value == "OVERDUE Jun 30, 2026" && b.pilot[2].value == "Aug 31, 2028"); }
+    check("they show under Pilot, most urgent first", b.pilot.size() == 4 && b.aircraft.empty() && b.pilot[0].label == "Night" && b.pilot[0].alert && b.pilot[0].value == "Not current");
+    check("a date well ahead is shown plainly", b.pilot[3].label == "Flight review" && !b.pilot[3].alert && b.pilot[3].value == "Aug 31, 2028"); }
+  { std::vector<DueItem> v; bool ok = pickPilotDates("[{\"Attribute\":\"Flight Review\",\"Value\":\"Current Until: 4/30/2028\",\"CurrencyGroup\":2},"
+      "{\"Attribute\":\"ASEL\",\"Value\":\"Never current!\",\"CurrencyGroup\":1},{\"Attribute\":\"AMEL\",\"Value\":\"Current Until: 2/1/2027\",\"CurrencyGroup\":1}]", v);
+    check("two classes are both listed by name; a missing night line reads Not current", ok && v.size() == 4 && v[1].name == "Passengers ASEL" && v[1].text == "Not current" && v[2].name == "Passengers AMEL" && v[3].name == "Night" && v[3].text == "Not current");
+    Config c; c.items = v; BoardData b; fillItems(b, c, daysFromCivil(2026, 11, 28));
+    check("Not current is flagged and listed first", b.pilot.size() == 4 && b.pilot[0].alert && b.pilot[0].value == "Not current"); }
   { std::vector<DueItem> v; check("an error page is not a currency list", !pickPilotDates("Error: no", v)); }
+
+  // The daily maintenance list file (made up) and the private Dropbox link it is fetched through.
+  check("a pasted Dropbox link is turned into its download form", dropboxDirect(" https://www.dropbox.com/scl/fi/abc/Hangar%20Board%20Data.json?rlkey=k&st=s&dl=0 ") == "https://www.dropbox.com/scl/fi/abc/Hangar%20Board%20Data.json?rlkey=k&st=s&dl=1");
+  check("a link without the dl part gets one", dropboxDirect("https://www.dropbox.com/scl/fi/abc/x.json?rlkey=k") == "https://www.dropbox.com/scl/fi/abc/x.json?rlkey=k&dl=1");
+  check("only https links are accepted", dropboxDirect("http://example.com/x.json").empty() && dropboxDirect("").empty());
+  const char* feedJson = "{\"schema\":1,\"generatedAt\":\"2026-11-29T13:05:00Z\",\"hobbs\":{\"value\":13.3,\"date\":\"2024-10-01\"},\"items\":["
+    "{\"name\":\"Oil Change\",\"kind\":\"h\",\"dueHours\":50.0,\"warnHours\":5},"
+    "{\"name\":\"ELT\",\"kind\":\"d\",\"dueDate\":\"2027-11-30\",\"warnDays\":60},"
+    "{\"name\":\"Annual Condition Inspection\",\"kind\":\"d\",\"dueDate\":\"2025-06-30\",\"warnDays\":60},"
+    "{\"name\":\"SB 18-03-01\",\"kind\":\"b\",\"dueHours\":113.3,\"warnHours\":10,\"dueDate\":\"2027-03-31\",\"warnDays\":60},"
+    "{\"name\":\"Nothing due\"},{\"dueDate\":\"2027-01-01\"}]}";
+  { Feed f; bool ok = parseFeed(feedJson, f);
+    check("the daily file is read; lines with no name or nothing due are dropped", ok && f.items.size() == 4 && f.date == "2026-11-29" && near(f.hobbs, 13.3) && f.hobbsDate == "2024-10-01");
+    check("hours, date and both kinds are told apart", f.items.size() == 4 && f.items[0].kind == 'h' && f.items[1].kind == 'd' && f.items[3].kind == 'b' && f.items[1].warnDays == 60 && f.items[0].src == "db");
+    Config c; c.feedUrl = "https://x"; c.tach = 13.3; c.tachDate = "2024-10-01";
+    DueItem old; old.name = "ELT"; old.dueDate = "2025-06-30"; old.src = "db"; c.items.push_back(old);
+    DueItem gone; gone.name = "Pitot Static Certification"; gone.dueDate = "2026-09-30"; gone.src = "db"; c.items.push_back(gone);
+    DueItem mine; mine.name = "Hangar rent"; mine.dueDate = "2027-01-01"; c.items.push_back(mine);
+    check("the file's list replaces the old database items", applyFeed(c, f) && c.items.size() == 5 && c.feedDate == "2026-11-29");
+    bool eltNew = false, pitot = false, kept = false;
+    for (auto& it : c.items) { if (it.name == "ELT") eltNew = it.dueDate == "2027-11-30"; if (it.name == "Pitot Static Certification") pitot = true; if (it.name == "Hangar rent") kept = it.src.empty(); }
+    check("a completed job gets its new date, a job no longer in the file goes, the owner's own item stays", eltNew && !pitot && kept);
+    check("reading the same file again changes nothing", !applyFeed(c, f));
+    BoardData b; fillItems(b, c, daysFromCivil(2026, 11, 29));
+    check("overdue first, then what comes up soonest", b.aircraft.size() == 5 && b.aircraft[0].label == "Annual Condition Inspection" && b.aircraft[0].alert && b.aircraft[0].value == "OVERDUE Jun 30, 2025" && b.aircraft[1].label == "Hangar rent" && b.aircraft[2].label == "SB 18-03-01");
+    check("no warning while the file is fresh", b.listNote.empty());
+    fillItems(b, c, daysFromCivil(2026, 12, 8));
+    check("a file more than a week old is flagged", b.listNote == "List is from Nov 29, 2026");
+    Config hi; hi.tach = 20.0; hi.tachDate = "2026-11-20"; applyFeed(hi, f);
+    check("the file never lowers the Hobbs time", near(hi.tach, 20.0) && hi.tachDate == "2026-11-20");
+    Config lo; lo.tach = 10.0; applyFeed(lo, f);
+    check("a higher Hobbs in the file is taken", near(lo.tach, 13.3) && lo.tachDate == "2024-10-01"); }
+  { Feed f; check("a web page or another file is not a maintenance list", !parseFeed("<html>Sign in</html>", f) && !parseFeed("{\"schema\":2,\"items\":[]}", f) && !parseFeed("{\"schema\":1}", f)); }
+  { Config c; c.feedUrl = "https://www.dropbox.com/x?dl=0"; c.feedDate = "2026-11-29"; Config c2; configFromJson(c2, configToJson(c));
+    check("the link is kept in the settings", c2.feedUrl == c.feedUrl && c2.feedDate == "2026-11-29"); }
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll MyFlightbook checks passed\n", failed);
   return failed ? 1 : 0;

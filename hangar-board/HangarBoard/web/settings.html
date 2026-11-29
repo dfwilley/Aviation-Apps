@@ -27,6 +27,13 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <input type="file" id="dbFile" accept=".accdb,.mdb,application/octet-stream">
 <div id="dbOut" style="margin-top:8px"></div></div>
 
+<h2 id="feed">Automatic maintenance list</h2>
+<div class="card"><label for="feedUrl">Dropbox link to Hangar Board Data.json</label>
+<input id="feedUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.dropbox.com/scl/fi/...">
+<div class="row" style="margin-top:8px"><button onclick="feedCheck()">Save link and check now</button></div>
+<p id="feedStatus" class="muted" style="margin-top:8px"></p>
+<p class="muted">With a link here, the board fetches the maintenance list by itself every two hours. The file is written each day from your maintenance database, so a job you sign off drops off the board by the next day. The board shows what is overdue first, then what is coming up, as far as the space allows. Items you typed yourself are kept. Changes you make by hand to database items below will be replaced at the next fetch. Clear the box and tap the button to turn this off.</p></div>
+
 <h2>Aircraft Hobbs time</h2>
 <div class="card"><div class="g2">
 <div><label for="tach">Current Hobbs hours</label><input id="tach" type="number" step="0.1" inputmode="decimal"></div>
@@ -37,10 +44,10 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div class="card"><p class="muted" id="mfbStatus">Not connected.</p>
 <div class="g2"><div><label for="mfbId">MyFlightbook client ID</label><input id="mfbId" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
 <div><label for="mfbSecret">Client secret (leave empty for a public client)</label><input id="mfbSecret" type="password" autocomplete="off"></div></div>
-<label style="display:flex;gap:10px;align-items:center;color:#1a1a1a;font-size:16px;margin-top:12px"><input type="checkbox" id="mfbPilot" style="width:24px;min-height:24px;flex:none">Also show my medical and flight review dates under Pilot</label>
+<label style="display:flex;gap:10px;align-items:center;color:#1a1a1a;font-size:16px;margin-top:12px"><input type="checkbox" id="mfbPilot" style="width:24px;min-height:24px;flex:none">Also show my medical, flight review, passenger and night currency under Pilot</label>
 <p class="muted" id="mfbPilotList" style="display:none"></p>
 <div class="row" style="margin-top:10px"><button class="primary" onclick="mfbConnect()" id="mfbGo">Connect</button><button onclick="mfbCheck()" id="mfbNow">Check now</button><button onclick="mfbOff()" id="mfbStop">Disconnect</button></div>
-<p class="muted">The board reads your latest flights a few times a day and uses the highest ending Hobbs for this aircraft. It can only read, and it never lowers a Hobbs you typed above. For the medical and flight review dates, your MyFlightbook client also needs the currency permission; tick the box and tap Connect again. You approve it on MyFlightbook's own site, so the board never sees your password. <a id="mfbHelp" href="https://dfwilley.github.io/Aviation-Apps/hangar-board/mfb.html" target="_blank" rel="noopener">One-time setup steps</a></p></div>
+<p class="muted">The board reads your latest flights a few times a day and uses the highest ending Hobbs for this aircraft. It can only read, and it never lowers a Hobbs you typed above. For the medical, flight review, passenger and night currency lines, your MyFlightbook client also needs the currency permission; tick the box and tap Connect again. You approve it on MyFlightbook's own site, so the board never sees your password. <a id="mfbHelp" href="https://dfwilley.github.io/Aviation-Apps/hangar-board/mfb.html" target="_blank" rel="noopener">One-time setup steps</a></p></div>
 
 <h2>Due items</h2>
 <div class="card"><div id="items"></div>
@@ -96,7 +103,7 @@ var cfg={}, PINS=['cs','dc','rst','busy','sck','mosi'];
 function $(i){return document.getElementById(i)}
 function msg(t,cls){var s=$('status');s.textContent=t;s.className='muted '+(cls||'')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();status()}).catch(()=>msg('Could not reach the board','bad'))}
+function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('feedUrl').value=cfg.feedUrl||'';status()}).catch(()=>msg('Could not reach the board','bad'))}
 function status(){fetch('/api/status').then(r=>r.json()).then(s=>{msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
 function fill(){['tail','station','refreshMin','daCaution','staleMin','tach','tachDate','note'].forEach(k=>{$(k).value=cfg[k]==null?'':cfg[k]});
  if(cfg.board=='pico'){var o=$('pinPreset').options;o[0].text='Waveshare Pico e-Paper module (Pico plugged into the back)';o[1].text='Adapter board (such as DESPI-C02) wired to the same pins'}
@@ -120,7 +127,7 @@ function renderItems(){var h='';(cfg.items||[]).forEach((it,i)=>{var k=it.kind||
   if(['dueHours','warnHours','warnDays'].indexOf(k)>=0)v=parseFloat(v);it[k]=v;if(k=='name'&&it.src=='db')it.src='';if(k=='kind')renderItems()}))}
 function addItem(g){cfg.items=cfg.items||[];cfg.items.push({name:'',group:g,kind:'d',dueDate:'',warnDays:30});renderItems()}
 function delItem(i){cfg.items.splice(i,1);renderItems()}
-function gather(){['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
+function gather(){cfg.feedUrl=$('feedUrl').value.trim();['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
  ['refreshMin','daCaution','staleMin'].forEach(k=>cfg[k]=parseInt($(k).value)||cfg[k]);cfg.tach=parseFloat($('tach').value)||0;
  cfg.panel=+$('panel').value;cfg.pinPreset=+$('pinPreset').value;cfg.pins=cfg.pins||{};
  if(cfg.pinPreset==2)PINS.forEach(k=>cfg.pins[k]=parseInt($('pin_'+k).value));
@@ -138,7 +145,7 @@ function mfbLoad(){fetch('/api/mfb').then(r=>r.json()).then(m=>{
  if(document.activeElement!=$('mfbId')&&!$('mfbId').value)$('mfbId').value=m.clientId||'';
  $('mfbSecret').placeholder=m.hasSecret?'saved on the board':'';
  if(mfbWas==null)$('mfbPilot').checked=!!m.pilot;
- var pl=$('mfbPilotList'),pi=m.pilotItems||[];pl.style.display=pi.length?'':'none';pl.textContent='From MyFlightbook, shown under Pilot: '+pi.map(i=>i.name+' '+fmtD(i.dueDate)).join('; ');
+ var pl=$('mfbPilotList'),pi=m.pilotItems||[];pl.style.display=pi.length?'':'none';pl.textContent='From MyFlightbook, shown under Pilot: '+pi.map(i=>i.name+' '+(i.dueDate?fmtD(i.dueDate):i.text||'')).join('; ');
  var s=$('mfbStatus');s.textContent=m.status||(m.connected?'Connected.':'Not connected.');s.className='muted '+(m.connected?'ok':'');
  $('mfbNow').style.display=$('mfbStop').style.display=m.connected?'':'none';$('mfbGo').textContent=m.connected?'Connect again':'Connect';
  if(mfbWas!=null&&m.tach!=mfbWas&&m.tach>(parseFloat($('tach').value)||0)){cfg.tach=m.tach;cfg.tachDate=m.tachDate;$('tach').value=m.tach;$('tachDate').value=m.tachDate}
@@ -148,6 +155,11 @@ function mfbConnect(){var id=$('mfbId').value.trim();if(!id){$('mfbStatus').text
 function mfbCheck(){post('/api/mfb/check').then(()=>{$('mfbStatus').textContent='Checking MyFlightbook…';clearTimeout(mfbTimer);mfbTimer=setTimeout(mfbLoad,3000)})}
 function mfbOff(){post('/api/mfb/disconnect').then(()=>{$('mfbSecret').value='';mfbWas=null;mfbLoad()})}
 mfbLoad();
+var feedTimer=null,feedReload=false;
+function feedLoad(){fetch('/api/feed').then(r=>r.json()).then(f=>{var s=$('feedStatus');s.textContent=f.busy?'Fetching the file…':(f.status||'');s.className='muted '+(/^Working/.test(f.status||'')?'ok':f.status?'bad':'');
+ clearTimeout(feedTimer);if(f.busy)feedTimer=setTimeout(feedLoad,3000);else if(feedReload){feedReload=false;load()}}).catch(()=>{})}
+function feedCheck(){post('/api/feed/check',{url:$('feedUrl').value.trim()}).then(()=>{$('feedStatus').textContent='Fetching the file…';feedReload=true;clearTimeout(feedTimer);feedTimer=setTimeout(feedLoad,3000)})}
+feedLoad();
 
 var lastImport=null;
 function loadScript(src){return new Promise((ok,bad)=>{if(window.MDBReader&&src=='/mdb.js')return ok();var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
