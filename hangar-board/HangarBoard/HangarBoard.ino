@@ -50,7 +50,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.5.0";
+static const char* FW_VERSION = "1.6.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -163,12 +163,15 @@ void showMessage(const char* title, const std::vector<std::string>& lines) {
 }
 
 /* ---------- network ---------- */
-bool httpGet(String url, std::string& out, int& code) {
+bool httpGet(String url, std::string& out, int& code, const String& key = String()) {
   static const char* wanted[] = {"Location"};
   for (int hop = 0; hop < 5; hop++) {                 // Dropbox answers a share link by pointing to another address
     WiFiClientSecure client; client.setInsecure();    // public weather data; certificate not pinned
-    HTTPClient http; http.setTimeout(15000); http.setUserAgent("HangarBoard/1.5 (e-paper status board)");
+    HTTPClient http; http.setTimeout(15000); http.setUserAgent("HangarBoard/1.6 (e-paper status board)");
     if (!http.begin(client, url)) { code = -1; return false; }
+    if (key.length() && feedTakesKey(std::string(url.c_str()))) {   // the key goes to GitHub only, never to an address a reply points to
+      http.addHeader("Authorization", "Bearer " + key); http.addHeader("Accept", "application/vnd.github.raw+json"); http.addHeader("X-GitHub-Api-Version", "2022-11-28");
+    }
     http.collectHeaders(wanted, 1);
     code = http.GET();
     if (code == 200) { out = http.getString().c_str(); http.end(); return true; }
@@ -363,6 +366,22 @@ void mfbCheck() {
 /* ---------- maintenance list from the daily database file ---------- */
 static const unsigned long FEED_EVERY_MS = 2UL * 3600000UL;
 unsigned long lastFeed = 0; bool wantFeed = false; String feedStatus;
+// The access key for a private GitHub file is kept apart from the settings, so the settings page never gets it back.
+String loadFeedKey() {
+#if HB_PICO
+  String s = readFile("/feedkey.txt");
+#else
+  prefs.begin("hb", true); String s = prefs.getString("feedkey", ""); prefs.end();
+#endif
+  s.trim(); return s;
+}
+void saveFeedKey(const String& k) {
+#if HB_PICO
+  if (k.length()) writeFile("/feedkey.txt", k); else LittleFS.remove("/feedkey.txt");
+#else
+  prefs.begin("hb", false); if (k.length()) prefs.putString("feedkey", k); else prefs.remove("feedkey"); prefs.end();
+#endif
+}
 void feedCheck() {
   wantFeed = false; lastFeed = millis();
   if (cfg.feedUrl.empty()) { feedStatus = ""; return; }
@@ -370,7 +389,9 @@ void feedCheck() {
   if (link.empty()) { feedStatus = "That link doesn't look right. It should start with https://"; return; }
   if (WiFi.status() != WL_CONNECTED) { feedStatus = "No Wi-Fi. The board will try again later."; return; }
   std::string body; int code = 0; Feed feed;
-  if (!httpGet(String(link.c_str()), body, code)) { feedStatus = String("The file could not be fetched (") + code + "). The board will try again later."; return; }
+  String key = feedTakesKey(link) ? loadFeedKey() : String();
+  if (feedTakesKey(link) && !key.length()) { feedStatus = "A GitHub link needs its access key. Paste the key and tap the button again."; return; }
+  if (!httpGet(String(link.c_str()), body, code, key)) { feedStatus = feedError(code, feedTakesKey(link)).c_str(); return; }
   if (!parseFeed(body.c_str(), feed)) { feedStatus = "The link opened, but it isn't a Hangar Board Data file."; return; }
   body.clear();
   if (applyFeed(cfg, feed)) { saveConfig(); wantUpdate = true; }
@@ -439,12 +460,13 @@ void setupServer() {
     wantFeed = true;                                            // the page may have sent back an older list
   });
   server.on("/api/feed", HTTP_GET, []() {
-    JsonDocument d; d["status"] = feedStatus; d["busy"] = wantFeed; d["date"] = cfg.feedDate;
+    JsonDocument d; d["status"] = feedStatus; d["busy"] = wantFeed; d["date"] = cfg.feedDate; d["hasKey"] = loadFeedKey().length() > 0;
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/feed/check", HTTP_POST, []() {                 // saves the link the page has in its box, then reads the file
     JsonDocument d; deserializeJson(d, server.arg("plain"));
     if (d["url"].is<const char*>()) { std::string u = d["url"].as<std::string>(); if (u.size() <= 600 && u != cfg.feedUrl) { cfg.feedUrl = u; if (u.empty()) cfg.feedDate.clear(); saveConfig(); wantUpdate = true; } }
+    if (d["key"].is<const char*>()) { String k = d["key"].as<const char*>(); k.trim(); if (k.length() <= 300) saveFeedKey(k); }   // an empty key removes it
     wantFeed = true; sendJson("{\"ok\":true}");
   });
   server.on("/api/refresh", HTTP_POST, []() { wantUpdate = true; sendJson("{\"ok\":true}"); });

@@ -384,6 +384,13 @@ inline std::string dropboxDirect(std::string url) {
   else if (url.find("dl=1") == std::string::npos && url.find("dropbox.com") != std::string::npos) url += (url.find('?') == std::string::npos ? "?dl=1" : "&dl=1");
   return url;
 }
+// A private GitHub file is read through GitHub's own address with an access key. Only that address ever gets the key.
+inline bool feedTakesKey(const std::string& url) { return url.compare(0, 29, "https://api.github.com/repos/") == 0; }
+inline std::string feedError(int code, bool github) {
+  if (github && (code == 401 || code == 403)) return "GitHub turned the access key down. Check the key, and that it can read this repository.";
+  if (github && code == 404) return "GitHub found no file there. Check the link, and that the key can read this repository.";
+  return "The file could not be fetched (" + std::to_string(code) + "). The board will try again later.";
+}
 struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; };
 inline bool parseFeed(const char* json, Feed& out) {
   JsonDocument d; if (deserializeJson(d, json)) return false;
