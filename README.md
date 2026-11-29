@@ -4,7 +4,7 @@ N721NE and flying-related apps, kept together in one place. Each app lives in it
 
 | App | Folder | Kind | How to get it |
 |---|---|---|---|
-| Hangar Voice Log | `hangar-voice-log/` | Native iPhone | TestFlight, or the `.ipa` on the Releases page with Sideloadly (see `hangar-voice-log/INSTALL.md`) |
+| Hangar Voice Log | `hangar-voice-log/` | Native iPhone | The `.ipa` on the Releases page with Sideloadly (see `hangar-voice-log/INSTALL.md`) |
 | Homebuilt W&B (weight and balance) | `weight-and-balance/` | Native iPhone and web | TestFlight, the `.ipa` on the Releases page, or the web app: https://dfwilley.github.io/Aviation-Apps/weight-and-balance/web/ |
 | Cruise Perf | `cruise-performance/` | Native iPhone | TestFlight, or for Sideloadly: Actions → *Cruise Perf - build iPhone app (run by hand)* → Run workflow |
 | Electrical System | `electrical-system/` | Native iPhone | The `.ipa` on the Releases page, installed with Sideloadly |
