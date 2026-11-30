@@ -116,6 +116,11 @@ int main() {
   { Config c; c.feedUrl = "https://www.dropbox.com/x?dl=0"; c.feedDate = "2026-11-29"; Config c2; configFromJson(c2, configToJson(c));
     check("the link is kept in the settings", c2.feedUrl == c.feedUrl && c2.feedDate == "2026-11-29"); }
 
+  { std::vector<DueItem> all(3); all[0].name = "Medical"; all[1].name = "Passengers ASK 21 (Glider)"; all[2].name = "Night";
+    auto v = visiblePilot(all, {"Passengers ASK 21 (Glider)", "Not on the list"});
+    check("a hidden Pilot line is left off and the rest keep their order", v.size() == 2 && v[0].name == "Medical" && v[1].name == "Night");
+    check("nothing hidden shows every line", visiblePilot(all, {}).size() == 3); }
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll MyFlightbook checks passed\n", failed);
   return failed ? 1 : 0;
 }

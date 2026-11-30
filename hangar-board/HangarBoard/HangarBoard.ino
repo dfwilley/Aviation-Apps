@@ -50,7 +50,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.6.1";
+static const char* FW_VERSION = "1.7.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -213,6 +213,7 @@ static const char* MFB_RETURN = "https://dfwilley.github.io/Aviation-Apps/hangar
 static const unsigned long MFB_EVERY_MS = 6UL * 3600000UL;     // MyFlightbook is a small free service: ask rarely
 struct MfbLink { String clientId, secret, refresh, access, scope; long exp = 0; bool pilot = false; } mfb;   // kept apart from the settings so a settings backup never contains the keys
 std::vector<DueItem> mfbPilot;   // medical and flight review dates read from MyFlightbook, shown under Pilot
+std::vector<std::string> mfbHide; // names of those lines the owner chose to leave off the screen
 String mfbStatus, mfbVerifier, mfbState, mfbCode;
 unsigned long lastMfb = 0; bool wantMfb = false;
 
@@ -230,12 +231,14 @@ void loadMfb() {
     it.text = o["t"] | std::string(""); it.expires = o["e"] | false; it.warnDays = it.expires ? 14 : 30;
     if (!it.name.empty() && (!it.dueDate.empty() || !it.text.empty())) mfbPilot.push_back(it);
   }
+  for (JsonVariant v : d["hide"].as<JsonArray>()) { std::string n = v | std::string(""); if (!n.empty() && mfbHide.size() < 12) mfbHide.push_back(n); }
 }
 void saveMfb() {
   JsonDocument d; d["id"] = mfb.clientId; d["secret"] = mfb.secret; d["refresh"] = mfb.refresh; d["access"] = mfb.access; d["exp"] = mfb.exp;
   d["scope"] = mfb.scope; d["pilot"] = mfb.pilot;
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["n"] = it.name; o["d"] = it.dueDate; if (!it.text.empty()) o["t"] = it.text; if (it.expires) o["e"] = true; }
+  JsonArray h = d["hide"].to<JsonArray>(); for (auto& n : mfbHide) h.add(n);
   String s; serializeJson(d, s);
 #if HB_PICO
   writeFile("/mfb.json", s);
@@ -424,7 +427,8 @@ void doUpdate() {
   } else if (code == 204) { data.haveTaf = false; }
 
   Config shown = cfg;                                          // the owner's own items, plus any pilot dates from MyFlightbook
-  shown.items.insert(shown.items.end(), mfbPilot.begin(), mfbPilot.end());
+  std::vector<DueItem> pilot = visiblePilot(mfbPilot, mfbHide);
+  shown.items.insert(shown.items.end(), pilot.begin(), pilot.end());
   fillItems(data, shown, (long)((now + off * 60L) / 86400));
   char t[64]; struct tm lt; localtime_r(&now, &lt);
   strftime(t, sizeof t, "Updated %a %b %d, %Y %H%M %Z", &lt); data.updated = timeOk ? t : "Clock not set";
@@ -491,8 +495,15 @@ void setupServer() {
     JsonDocument d; d["clientId"] = mfb.clientId; d["hasSecret"] = mfb.secret.length() > 0; d["connected"] = mfb.refresh.length() > 0;
     d["busy"] = mfbCode.length() > 0 || wantMfb; d["status"] = mfbStatus; d["callback"] = MFB_RETURN; d["tach"] = cfg.tach; d["tachDate"] = cfg.tachDate;
     d["pilot"] = mfb.pilot; JsonArray a = d["pilotItems"].to<JsonArray>();
-    for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["dueDate"] = it.dueDate; o["text"] = it.text; }
+    for (auto& it : mfbPilot) { JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["dueDate"] = it.dueDate; o["text"] = it.text;
+      bool hid = false; for (auto& n : mfbHide) if (n == it.name) hid = true; o["hidden"] = hid; }
     std::string s; serializeJson(d, s); sendJson(s);
+  });
+  server.on("/api/mfb/hide", HTTP_POST, []() {                 // the names of the Pilot lines to leave off the screen
+    JsonDocument d; if (deserializeJson(d, server.arg("plain")) || !d["names"].is<JsonArray>()) { sendJson("{\"ok\":false}", 400); return; }
+    mfbHide.clear();
+    for (JsonVariant v : d["names"].as<JsonArray>()) { std::string n = v | std::string(""); if (!n.empty() && n.size() <= 60 && mfbHide.size() < 12) mfbHide.push_back(n); }
+    saveMfb(); wantUpdate = true; sendJson("{\"ok\":true}");
   });
   server.on("/api/mfb/start", HTTP_POST, []() {                // returns the MyFlightbook approval address for the page to open
     JsonDocument d; deserializeJson(d, server.arg("plain"));
