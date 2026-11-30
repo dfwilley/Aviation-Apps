@@ -51,7 +51,7 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div class="g2"><div><label for="mfbId">MyFlightbook client ID</label><input id="mfbId" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
 <div><label for="mfbSecret">Client secret (leave empty for a public client)</label><input id="mfbSecret" type="password" autocomplete="off"></div></div>
 <label style="display:flex;gap:10px;align-items:center;color:#1a1a1a;font-size:16px;margin-top:12px"><input type="checkbox" id="mfbPilot" style="width:24px;min-height:24px;flex:none">Also show my medical, flight review, passenger and night currency under Pilot</label>
-<p class="muted" id="mfbPilotList" style="display:none"></p>
+<div id="mfbPilotList" style="display:none;margin-top:10px"></div>
 <div class="row" style="margin-top:10px"><button class="primary" onclick="mfbConnect()" id="mfbGo">Connect</button><button onclick="mfbCheck()" id="mfbNow">Check now</button><button onclick="mfbOff()" id="mfbStop">Disconnect</button></div>
 <p class="muted">The board reads your latest flights a few times a day and uses the highest ending Hobbs for this aircraft. It can only read, and it never lowers a Hobbs you typed above. For the medical, flight review, passenger and night currency lines, your MyFlightbook client also needs the currency permission; tick the box and tap Connect again. You approve it on MyFlightbook's own site, so the board never sees your password. <a id="mfbHelp" href="https://dfwilley.github.io/Aviation-Apps/hangar-board/mfb.html" target="_blank" rel="noopener">One-time setup steps</a></p></div>
 
@@ -151,13 +151,19 @@ function mfbLoad(){fetch('/api/mfb').then(r=>r.json()).then(m=>{
  if(document.activeElement!=$('mfbId')&&!$('mfbId').value)$('mfbId').value=m.clientId||'';
  $('mfbSecret').placeholder=m.hasSecret?'saved on the board':'';
  if(mfbWas==null)$('mfbPilot').checked=!!m.pilot;
- var pl=$('mfbPilotList'),pi=m.pilotItems||[];pl.style.display=pi.length?'':'none';pl.textContent='From MyFlightbook, shown under Pilot: '+pi.map(i=>i.name+' '+(i.dueDate?fmtD(i.dueDate):i.text||'')).join('; ');
+ var pl=$('mfbPilotList'),pi=m.pilotItems||[];pl.style.display=pi.length?'':'none';
+ pl.innerHTML='<p class="muted" style="margin:0 0 4px">From MyFlightbook. Untick a line to leave it off the screen:</p>';
+ pi.forEach(function(i){var l=document.createElement('label');l.style.cssText='display:flex;gap:10px;align-items:center;color:#1a1a1a;font-size:16px;margin-top:6px';
+  var c=document.createElement('input');c.type='checkbox';c.checked=!i.hidden;c.dataset.name=i.name;c.style.cssText='width:24px;min-height:24px;flex:none';c.onchange=mfbHide;
+  l.appendChild(c);l.appendChild(document.createTextNode(i.name+' '+(i.dueDate?fmtD(i.dueDate):i.text||'')));pl.appendChild(l)});
  var s=$('mfbStatus');s.textContent=m.status||(m.connected?'Connected.':'Not connected.');s.className='muted '+(m.connected?'ok':'');
  $('mfbNow').style.display=$('mfbStop').style.display=m.connected?'':'none';$('mfbGo').textContent=m.connected?'Connect again':'Connect';
  if(mfbWas!=null&&m.tach!=mfbWas&&m.tach>(parseFloat($('tach').value)||0)){cfg.tach=m.tach;cfg.tachDate=m.tachDate;$('tach').value=m.tach;$('tachDate').value=m.tachDate}
  mfbWas=m.tach;clearTimeout(mfbTimer);if(m.busy)mfbTimer=setTimeout(mfbLoad,3000)}).catch(()=>{})}
 function mfbConnect(){var id=$('mfbId').value.trim();if(!id){$('mfbStatus').textContent='Enter your MyFlightbook client ID first.';$('mfbStatus').className='muted bad';return}
  post('/api/mfb/start',{clientId:id,secret:$('mfbSecret').value,pilot:$('mfbPilot').checked,host:location.hostname}).then(r=>{if(r.url)location.href=r.url;else{$('mfbStatus').textContent='The board could not start the connection.';$('mfbStatus').className='muted bad'}})}
+function mfbHide(){var n=[];$('mfbPilotList').querySelectorAll('input').forEach(function(c){if(!c.checked)n.push(c.dataset.name)});
+ post('/api/mfb/hide',{names:n}).then(r=>{if(r.ok)msg('Saved. The screen is redrawing.','ok')})}
 function mfbCheck(){post('/api/mfb/check').then(()=>{$('mfbStatus').textContent='Checking MyFlightbook…';clearTimeout(mfbTimer);mfbTimer=setTimeout(mfbLoad,3000)})}
 function mfbOff(){post('/api/mfb/disconnect').then(()=>{$('mfbSecret').value='';mfbWas=null;mfbLoad()})}
 mfbLoad();

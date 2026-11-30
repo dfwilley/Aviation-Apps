@@ -366,6 +366,12 @@ inline bool pickPilotDates(const char* currencyJson, std::vector<DueItem>& out) 
   add(pax, "Passengers"); add(night, "Night");
   return true;
 }
+// The owner can tick Pilot lines to leave off the screen (say, a glider he no longer flies). Lines are matched by name.
+inline std::vector<DueItem> visiblePilot(const std::vector<DueItem>& all, const std::vector<std::string>& hide) {
+  std::vector<DueItem> out;
+  for (auto& it : all) { bool h = false; for (auto& n : hide) if (n == it.name) h = true; if (!h) out.push_back(it); }
+  return out;
+}
 // MyFlightbook's answer wins only when it is higher: a newer hand-typed value is never pulled back down.
 inline bool applyHobbs(Config& c, const HobbsPick& p, const std::string& today) {
   if (p.hobbs <= 0 || p.hobbs < c.tach + 0.05) return false;
