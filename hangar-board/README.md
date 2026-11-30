@@ -16,6 +16,8 @@ On the Pico W the display uses the pins of Waveshare's Pico e-Paper modules, so 
 
 The Pico W version's Wi-Fi setup and settings page have been confirmed on a real board (firmware 1.2.1). The MyFlightbook connection (1.3, 1.4) has been confirmed on the owner's board. The automatic list fetch (1.5, 1.6) has been compiled and its logic tested, but not yet run on a real board. The checked-in ESP32 files are still version 1.1.
 
+**When the hangar network is off (firmware 1.6.1):** the board keeps showing its last screen and tries to rejoin the Wi-Fi every 30 seconds. As soon as the network is back it redraws the screen and fetches whatever it skipped (weather, the maintenance list, MyFlightbook), instead of waiting for the next scheduled update. While it has no network, the bottom line of the screen says so.
+
 ## Building from source
 Arduino IDE with the ESP32 core 3.0.x, partition scheme "Huge APP". Libraries: GxEPD2, Adafruit GFX, ArduinoJson 7, WiFiManager (tzapu). For the Pico W, use the Raspberry Pi Pico/RP2040 core by Earle Philhower, board "Raspberry Pi Pico W", flash size "2MB (Sketch: 1792KB, FS: 256KB)"; WiFiManager is not needed. The `hangar-board-build.yml` workflow compiles all three boards on GitHub whenever the firmware changes and, on a work branch, saves the new Pico W file into `firmware/`. Open `HangarBoard/HangarBoard.ino`. After editing anything in `HangarBoard/web/`, run `python3 tools/embed.py` to regenerate `web_assets.h`. `tests/test_pins.cpp` and `tests/test_mfb.cpp` check the pin choices and the MyFlightbook logic on an ordinary computer (the workflow runs both). The Access reader is mdb-reader (MIT license), bundled for browsers from `tools/mdb-entry.js` with esbuild.
 

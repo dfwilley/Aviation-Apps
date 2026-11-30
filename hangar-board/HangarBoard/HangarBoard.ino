@@ -50,7 +50,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.6.0";
+static const char* FW_VERSION = "1.6.1";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -66,6 +66,7 @@ GxEPD2_GFX* epd = nullptr;
 bool epdRed = false;
 unsigned long lastUpdate = 0;
 bool wantUpdate = true, wantRestart = false, timeOk = false;
+bool missedUpdate = false, missedFeed = false, missedMfb = false;   // skipped for lack of Wi-Fi; done as soon as it returns
 std::string lastMetarRaw, lastTafRaw, lastUpdatedText;
 
 /* ---------- settings storage ---------- */
@@ -328,7 +329,7 @@ void mfbPilotDates() {
 void mfbCheck() {
   wantMfb = false; lastMfb = millis();
   if (!mfb.refresh.length()) return;
-  if (WiFi.status() != WL_CONNECTED) { mfbStatus = "No Wi-Fi. The board will try again later."; return; }
+  if (WiFi.status() != WL_CONNECTED) { mfbStatus = "No Wi-Fi. The board will try again as soon as the network is back."; missedMfb = true; return; }
   String renew = "grant_type=refresh_token&refresh_token=" + enc(mfb.refresh);
   time_t now = time(nullptr);
   if (!mfb.access.length() || (mfb.exp && timeOk && (long)now > mfb.exp - 86400)) { if (!mfbToken(renew)) return; }
@@ -387,7 +388,7 @@ void feedCheck() {
   if (cfg.feedUrl.empty()) { feedStatus = ""; return; }
   std::string link = dropboxDirect(cfg.feedUrl);
   if (link.empty()) { feedStatus = "That link doesn't look right. It should start with https://"; return; }
-  if (WiFi.status() != WL_CONNECTED) { feedStatus = "No Wi-Fi. The board will try again later."; return; }
+  if (WiFi.status() != WL_CONNECTED) { feedStatus = "No Wi-Fi. The board will try again as soon as the network is back."; missedFeed = true; return; }
   std::string body; int code = 0; Feed feed;
   String key = feedTakesKey(link) ? loadFeedKey() : String();
   if (feedTakesKey(link) && !key.length()) { feedStatus = "A GitHub link needs its access key. Paste the key and tap the button again."; return; }
@@ -409,7 +410,7 @@ void doUpdate() {
 
   std::string body; int code = 0;
   String base = "https://aviationweather.gov/api/data/";
-  if (WiFi.status() != WL_CONNECTED) { data.wxError = "No Wi-Fi connection"; }
+  if (WiFi.status() != WL_CONNECTED) { data.wxError = "No Wi-Fi connection"; missedUpdate = true; }
   else if (httpGet(base + "metar?ids=" + cfg.station.c_str() + "&format=json", body, code)) {
     if (fillWeather(data, cfg, body, (long)now, off)) lastMetarRaw = data.rawMetar;
   } else {
@@ -429,7 +430,8 @@ void doUpdate() {
   strftime(t, sizeof t, "Updated %a %b %d, %Y %H%M %Z", &lt); data.updated = timeOk ? t : "Clock not set";
   lastUpdatedText = data.updated.substr(timeOk ? 8 : 0);
   time_t nx = now + cfg.refreshMin * 60; struct tm nt; localtime_r(&nx, &nt); char nb[8]; strftime(nb, sizeof nb, "%H%M", &nt);
-  data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb;
+  if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb;
+  else data.footer = "No Wi-Fi. The board updates by itself when the network is back.";
   showBoard();
 }
 
@@ -592,7 +594,7 @@ void connectWifi() {
   if (!wifiSsid.length()) wifiSetupPortal(0);                  // first power-up: wait here until a network is chosen
   while (!joinWifi()) wifiSetupPortal(180000);                 // saved network not answering: offer setup for 3 minutes, then try it again
 }
-void keepWifi() { if (WiFi.status() != WL_CONNECTED) WiFi.begin(wifiSsid.c_str(), wifiPass.c_str()); }
+void keepWifi() { if (WiFi.status() != WL_CONNECTED) { WiFi.disconnect(); WiFi.begin(wifiSsid.c_str(), wifiPass.c_str()); } }   // start the join afresh each time
 #else
 void connectWifi() {
   WiFi.mode(WIFI_STA);
@@ -642,6 +644,13 @@ void loop() {
   if (wantRestart) { delay(500); restartBoard(); }
   static unsigned long lastWifiCheck = 0;
   if (millis() - lastWifiCheck > 30000) { lastWifiCheck = millis(); keepWifi(); }
+  if (WiFi.status() == WL_CONNECTED && (missedUpdate || missedFeed || missedMfb)) {   // the network is back: do now whatever was skipped while it was away
+    if (!timeOk) startTime();
+    if (missedFeed) wantFeed = true;
+    if (missedMfb) wantMfb = true;
+    wantUpdate = true;
+    missedUpdate = missedFeed = missedMfb = false;
+  }
   if (mfbCode.length()) mfbExchange();
   if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();
