@@ -1,0 +1,91 @@
+// Checks the extra pages' reading of weather, NOTAMs, TFRs, fuel prices and flights, and the button pin choice.
+// Runs on an ordinary computer:
+//   g++ -std=c++17 -I <ArduinoJson>/src -I ../HangarBoard test_pages.cpp -o test_pages && ./test_pages
+// All the data below is made up, in the shape each source sends.
+#include "pages_logic.h"
+#include <cstdio>
+using namespace hb;
+
+static int failed = 0;
+static void check(const char* what, bool ok) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); if (!ok) failed++; }
+
+int main() {
+  // airports typed on the settings page
+  { Config c; c.pageIds = " ktus, KRYN;kavq  E60 KTUS KSAD"; auto v = pageAirports(c);
+    check("airports are read in order, upper case, without repeats, four at most", v.size() == 4 && v[0] == "KTUS" && v[1] == "KRYN" && v[2] == "KAVQ" && v[3] == "E60"); }
+  { Config c; c.station = "KTUS"; c.pageIds = "  "; auto v = pageAirports(c); check("an empty box falls back to the weather station", v.size() == 1 && v[0] == "KTUS"); }
+  { Config c; c.pageIds = "KT-US TOOLONG X1"; auto v = pageAirports(c); check("nonsense entries are dropped", v.size() == 1 && v[0] == "KTUS"); }
+
+  // the button pin
+  { Config c; applyPreset(c, BOARD_PICO_W); check("Pico W: usual button pin is GP15", buttonPinFor(c, BOARD_PICO_W) == 15); }
+  { Config c; applyPreset(c, BOARD_ESP32); check("ESP32: usual button pin is the BOOT button", buttonPinFor(c, BOARD_ESP32) == 0); }
+  { Config c; applyPreset(c, BOARD_PICO_W); c.buttonPin = 9; check("a pin the display uses is refused", buttonPinFor(c, BOARD_PICO_W) == -1); }
+  { Config c; applyPreset(c, BOARD_PICO_W); c.buttonPin = 24; check("a Pico W pin that runs the Wi-Fi chip is refused", buttonPinFor(c, BOARD_PICO_W) == -1); }
+  { Config c; c.buttonPin = -1; check("no button", buttonPinFor(c, BOARD_ESP32) == -1); }
+  { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
+    check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }
+  { Config d; configFromJson(d, "{\"pageMin\":500,\"buttonPin\":-9}"); check("page time and pin are kept in range", d.pageMin == 30 && d.buttonPin == -2); }
+
+  // weather for several airports
+  { Config c; long now = 1796310000;
+    std::string m = "[{\"icaoId\":\"KAVQ\",\"obsTime\":1796307000,\"temp\":19,\"dewp\":-4,\"wdir\":300,\"wspd\":18,\"wgst\":26,\"visib\":4,\"altim\":1017.6,\"rawOb\":\"METAR KAVQ\",\"elev\":629,\"fltCat\":\"MVFR\",\"clouds\":[{\"cover\":\"BKN\",\"base\":2500}]},"
+                    "{\"icaoId\":\"KTUS\",\"obsTime\":1796308500,\"temp\":21,\"dewp\":-6,\"wdir\":120,\"wspd\":8,\"visib\":\"10+\",\"altim\":1018.3,\"rawOb\":\"METAR KTUS new\",\"elev\":779,\"fltCat\":\"VFR\",\"clouds\":[]},"
+                    "{\"icaoId\":\"KTUS\",\"obsTime\":1796305000,\"temp\":22,\"wspd\":5,\"altim\":1018,\"rawOb\":\"METAR KTUS old\",\"fltCat\":\"VFR\"}]";
+    std::string t = "[{\"icaoId\":\"KTUS\",\"rawTAF\":\"TAF KTUS 022320Z 0300/0406 12008KT P6SM FEW200 FM031800 27015G25KT P6SM\"}]";
+    auto w = fillWxPage({"KTUS", "KAVQ", "E60"}, c, m, t, now, -420);
+    check("weather: one block per airport, in the order typed", w.size() == 3 && w[0].id == "KTUS" && w[1].id == "KAVQ" && w[2].id == "E60");
+    check("weather: the newest report is used", w[0].have && w[0].raw == "METAR KTUS new");
+    check("weather: gusts, low ceiling and MVFR are flagged", w[1].windAlert && w[1].skyAlert && w[1].catAlert && w[1].visAlert);
+    check("weather: an airport with no report says so", !w[2].have);
+    check("weather: forecast summary per airport", w[0].tafBad && w[0].taf.find("25 kt") != std::string::npos && w[1].taf.empty());
+    auto bad = fillWxPage({"KTUS"}, c, "not json", "", now, -420); check("weather: an unreadable answer leaves the block empty", bad.size() == 1 && !bad[0].have); }
+
+  // NOTAMs
+  { check("NOTAM times are made readable", niceNotamTimes("RWY 11L/29R CLSD 2612031400-2612032200") == "RWY 11L/29R CLSD Dec 3 1400Z-Dec 3 2200Z");
+    check("estimated and permanent end times", niceNotamTimes("X 2612010600-2612152300EST") == "X Dec 1 0600Z-Dec 15 2300Z est" && niceNotamTimes("X 2610010700-PERM") == "X Oct 1 0700Z-PERM");
+    check("other numbers are left alone", niceNotamTimes("OBST 2810FT (180FT AGL) 321012N1105630W") == "OBST 2810FT (180FT AGL) 321012N1105630W");
+    std::string j = "{\"notamList\":["
+      "{\"notamNumber\":\"11/221\",\"keyword\":\"OBST\",\"traditionalMessageFrom4thWord\":\"OBST CRANE 2810FT FLAGGED AND LGTD\",\"cancelledOrExpired\":false},"
+      "{\"notamNumber\":\"12/011\",\"keyword\":\"TWY\",\"traditionalMessage\":\"!TUS 12/011 TUS TWY A CLSD 2612010600-2612152300EST\"},"
+      "{\"notamNumber\":\"12/034\",\"keyword\":\"RWY\",\"traditionalMessageFrom4thWord\":\"RWY 11L/29R CLSD 2612031400-2612032200\"},"
+      "{\"notamNumber\":\"10/400\",\"keyword\":\"SVC\",\"traditionalMessageFrom4thWord\":\"SVC TWR OPN 0600-2300 DLY\"},"
+      "{\"notamNumber\":\"12/099\",\"keyword\":\"NAV\",\"icaoMessage\":\"A1234/26 NOTAMN Q) ZAB/QICAS E) ILS RWY 11L U/S F) SFC\"},"
+      "{\"notamNumber\":\"12/001\",\"keyword\":\"APRON\",\"traditionalMessageFrom4thWord\":\"APRON CLSD\",\"cancelledOrExpired\":true}],\"totalNotamCount\":6}";
+    std::vector<NotamItem> all; int total = 0;
+    bool ok = parseNotams(j.c_str(), "KTUS", all, total);
+    check("NOTAM list is read, cancelled ones dropped", ok && all.size() == 5 && total == 6);
+    check("full-form text is cut to the part after the location", all[1].text == "TWY A CLSD Dec 1 0600Z-Dec 15 2300Z est");
+    check("ICAO-form text keeps the plain part", all[4].text == "ILS RWY 11L U/S" && all[4].alert);
+    auto g = groupNotams({"KTUS", "KRYN", "KAVQ"}, all, {"KAVQ"});
+    check("closed runway comes first, cranes last", g[0].number == "12/034" && g[0].alert && g[4].number == "11/221" && !g[4].alert);
+    check("an airport with none says so", g[5].where == "KRYN" && g[5].text == "None listed.");
+    check("an airport that couldn't be read says so", g[6].where == "KAVQ" && g[6].alert);
+    std::vector<NotamItem> v; int t2 = 0; check("an error page is not a NOTAM list", !parseNotams("<html>busy</html>", "KTUS", v, t2) && !parseNotams("{\"error\":\"x\"}", "KTUS", v, t2));
+    check("search request names the airport", notamSearchBody("KTUS").find("designatorsForLocation=KTUS&") != std::string::npos); }
+
+  // TFRs
+  { auto st = airportStates("[{\"icaoId\":\"KTUS\",\"state\":\"AZ\"},{\"icaoId\":\"KDMN\",\"state\":\"nm\"},{\"icaoId\":\"KRYN\",\"state\":\"AZ\"}]");
+    check("states of the airports, without repeats", st.size() == 2 && st[0] == "AZ" && st[1] == "NM");
+    std::string j = "[{\"notam_id\":\"6/0167\",\"type\":\"VIP\",\"facility\":\"ZAB\",\"state\":\"AZ\",\"description\":\"Phoenix, AZ, Friday, December 4, 2026 Local\",\"creation_date\":\"12/01/2026\"},"
+                    "{\"notam_id\":\"6/0177\",\"type\":\"HAZARDS\",\"facility\":\"ZMP\",\"state\":\"MN\",\"description\":\"NASHWAUK, MN\",\"creation_date\":\"12/01/2026\"}]";
+    std::vector<TfrItem> t; bool ok = parseTfrs(j.c_str(), st, t);
+    check("only TFRs in those states", ok && t.size() == 1 && t[0].id == "6/0167" && tfrTypeText(t[0].type) == "VIP movement");
+    std::vector<TfrItem> t2; check("an error page is not a TFR list", !parseTfrs("{\"message\":\"down\"}", st, t2)); }
+
+  // fuel prices in the daily file
+  { Feed f; bool ok = parseFeed("{\"schema\":1,\"generatedAt\":\"2026-12-02T11:42:00Z\",\"items\":[],\"fuelCheckedAt\":\"2026-12-02T11:45:00Z\",\"fuel\":["
+      "{\"id\":\"kryn\",\"name\":\"Ryan Field\",\"self\":6.05,\"posted\":\"2026-11-30\"},{\"id\":\"KTUS\",\"full\":8.19},{\"name\":\"no id\"}]}", f);
+    check("fuel prices are read from the daily file", ok && f.fuel.size() == 2 && f.fuel[0].id == "KRYN" && f.fuel[0].self > 6.04 && f.fuel[1].self == 0 && f.fuelDate == "2026-12-02");
+    Feed g; check("a file without fuel prices still reads", parseFeed("{\"schema\":1,\"items\":[]}", g) && g.fuel.empty()); }
+
+  // recent flights
+  { std::vector<FlightRow> r;
+    bool ok = pickFlights("[{\"Date\":\"2026-11-30T00:00:00\",\"TailNumDisplay\":\"N721NE\",\"Route\":\"KTUS KCGZ KTUS\",\"TotalFlightTime\":1.4,\"Landings\":2,\"Comment\":\"Fuel run\\nline two\"},"
+                          "{\"Date\":\"2026-11-26T00:00:00\",\"TailNumDisplay\":\"N721NE\",\"TotalFlightTime\":0.9,\"Nighttime\":0.6,\"Approaches\":1}]", r);
+    check("flights are read", ok && r.size() == 2 && r[0].date == "2026-11-30" && r[0].landings == 2 && r[0].total > 1.39 && r[1].night > 0.59 && r[1].approaches == 1);
+    check("line breaks in remarks become spaces", r[0].comment == "Fuel run line two");
+    check("an error page is not a flight list", !pickFlights("Error", r)); }
+
+  printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
+  return failed ? 1 : 0;
+}

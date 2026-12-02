@@ -1,0 +1,271 @@
+// Hangar Board — the extra pages a push button steps through (no hardware here, so it is tested on a computer):
+// weather, NOTAMs, TFRs and fuel prices for airports the owner lists, and recent flights from MyFlightbook.
+#pragma once
+#include "board_logic.h"
+
+namespace hb {
+
+enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_TFR, PAGE_FUEL, PAGE_FLIGHTS, PAGE_COUNT };
+inline const char* pageName(int p) {
+  static const char* n[] = {"Main", "Weather", "NOTAMs", "TFRs", "Fuel prices", "Recent flights"};
+  return p >= 0 && p < PAGE_COUNT ? n[p] : "";
+}
+
+// The airports for the extra pages: up to four, from the settings box; the weather station if the box is empty.
+inline std::vector<std::string> pageAirports(const Config& c) {
+  std::vector<std::string> out; std::string cur;
+  auto take = [&]() {
+    bool ok = cur.size() >= 3 && cur.size() <= 4;
+    for (char ch : cur) if (!isalnum((unsigned char)ch)) ok = false;
+    if (ok && std::find(out.begin(), out.end(), cur) == out.end() && out.size() < 4) out.push_back(cur);
+    cur.clear();
+  };
+  for (char ch : c.pageIds) { if (ch == ' ' || ch == ',' || ch == ';' || ch == '\n') take(); else cur += (char)toupper((unsigned char)ch); }
+  take();
+  if (out.empty() && !c.station.empty()) out.push_back(c.station);
+  return out;
+}
+inline std::string joinIds(const std::vector<std::string>& ids, const char* sep = ",") {
+  std::string s; for (size_t i = 0; i < ids.size(); i++) { if (i) s += sep; s += ids[i]; } return s;
+}
+// The button's pin: the owner's choice, or the usual one for the board. Never a pin the display uses.
+inline int buttonPinFor(const Config& c, int board) {
+  int p = c.buttonPin;
+  if (p == -2) p = board == BOARD_PICO_W ? 15 : 0;          // Pico W: GP15 (free on the Waveshare module). ESP32: the BOOT button
+  if (p < 0) return -1;
+  int used[6] = {c.cs, c.dc, c.rst, c.busy, c.sck, c.mosi};
+  for (int u : used) if (u == p) return -1;
+  if (board == BOARD_PICO_W && (p > 28 || (p >= 23 && p <= 25) || p == picoSpareRx(c))) return -1;
+  return p;
+}
+
+/* ---------------- weather for several airports ---------------- */
+struct WxStation {
+  std::string id, cat, wind, vis, sky, temp, altim, da, age, raw, taf;
+  bool have = false, catAlert = false, windAlert = false, visAlert = false, skyAlert = false, daAlert = false, ageAlert = false, tafBad = false;
+};
+// metarJson: aviationweather.gov metar?ids=A,B&format=json. tafJson: taf?ids=A,B&format=json (may be empty).
+inline std::vector<WxStation> fillWxPage(const std::vector<std::string>& ids, const Config& c, const std::string& metarJson,
+                                         const std::string& tafJson, long nowEpoch, int tzOffsetMin) {
+  std::vector<WxStation> out;
+  for (auto& id : ids) { WxStation w; w.id = id; out.push_back(w); }
+  auto find = [&](std::string id) -> WxStation* {
+    for (auto& ch : id) ch = toupper((unsigned char)ch);
+    for (auto& w : out) if (w.id == id || (id.size() == 4 && id[0] == 'K' && w.id == id.substr(1))) return &w;
+    return nullptr;
+  };
+  JsonDocument d;
+  if (!deserializeJson(d, metarJson) && d.is<JsonArray>()) {
+    for (JsonObject m : d.as<JsonArray>()) {
+      WxStation* w = find(m["icaoId"] | std::string("")); if (!w || w->have) continue;   // newest report comes first
+      BoardData b; Config cc = c; cc.station = w->id;
+      if (!fillWeatherObj(b, cc, m, nowEpoch, tzOffsetMin)) continue;
+      w->have = true; w->cat = b.fltCat; w->wind = b.wind; w->vis = b.vis; w->sky = b.sky; w->temp = b.temp; w->altim = b.altim; w->da = b.da;
+      w->age = b.age; w->raw = b.rawMetar; w->catAlert = b.catAlert; w->windAlert = b.windAlert; w->visAlert = b.visAlert;
+      w->skyAlert = b.skyAlert; w->daAlert = b.daAlert; w->ageAlert = b.ageAlert;
+    }
+  }
+  JsonDocument t;
+  if (!tafJson.empty() && !deserializeJson(t, tafJson) && t.is<JsonArray>()) {
+    for (JsonObject o : t.as<JsonArray>()) {
+      WxStation* w = find(o["icaoId"] | std::string("")); if (!w || !w->taf.empty()) continue;
+      std::string raw = o["rawTAF"] | std::string(""); if (raw.empty()) continue;
+      TafAlert a = scanTaf(raw); w->taf = a.summary; w->tafBad = a.bad;
+    }
+  }
+  return out;
+}
+
+/* ---------------- NOTAMs (FAA NOTAM Search) ---------------- */
+struct NotamItem { std::string where, number, text; bool alert = false; int rank = 4; };
+inline std::string upperText(std::string s) { for (auto& ch : s) ch = toupper((unsigned char)ch); return s; }
+inline bool hasWord(const std::string& up, const char* w) {
+  size_t n = strlen(w);
+  for (size_t p = up.find(w); p != std::string::npos; p = up.find(w, p + 1)) {
+    bool l = p == 0 || !isalnum((unsigned char)up[p - 1]), r = p + n >= up.size() || !isalnum((unsigned char)up[p + n]);
+    if (l && r) return true;
+  }
+  return false;
+}
+// "2612011500-2612012300" -> "Dec 1 1500Z-Dec 1 2300Z" so the times can be read at a glance.
+inline std::string niceNotamTimes(const std::string& s) {
+  static const char* M[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+  std::string out, tok;
+  auto one = [&](const std::string& d) -> std::string {          // 10 digits YYMMDDHHMM
+    int mo = atoi(d.substr(2, 2).c_str()), dy = atoi(d.substr(4, 2).c_str());
+    if (mo < 1 || mo > 12 || dy < 1 || dy > 31) return d;
+    char b[24]; snprintf(b, sizeof b, "%s %d %sZ", M[mo - 1], dy, d.substr(6, 4).c_str()); return b;
+  };
+  auto conv = [&](const std::string& t) -> std::string {
+    std::string r, part; size_t i = 0;
+    while (i <= t.size()) {
+      if (i == t.size() || t[i] == '-') {
+        std::string core = part, suf;
+        if (core.size() > 10 && core.substr(10) == "EST") { suf = " est"; core = core.substr(0, 10); }
+        bool dig = core.size() == 10; for (char ch : core) if (!isdigit((unsigned char)ch)) dig = false;
+        r += dig ? one(core) + suf : part;
+        if (i < t.size()) r += "-";
+        part.clear();
+      } else part += t[i];
+      i++;
+    }
+    return r;
+  };
+  for (size_t i = 0; i <= s.size(); i++) {
+    if (i == s.size() || s[i] == ' ') { out += conv(tok); if (i < s.size()) out += ' '; tok.clear(); }
+    else tok += s[i];
+  }
+  return out;
+}
+// Ranks put what matters on the board first: closed runways and airports, then runways, taxiways, navaids
+// and services; obstacle lights and cranes last.
+inline void classifyNotam(NotamItem& n, const std::string& keyword) {
+  std::string up = upperText(n.text), kw = upperText(keyword);
+  if (kw.empty()) { size_t sp = up.find(' '); kw = up.substr(0, sp); }
+  bool closed = hasWord(up, "CLSD") || hasWord(up, "CLOSED");
+  n.alert = closed || hasWord(up, "U/S") || hasWord(up, "UNUSABLE") || hasWord(up, "OTS") || hasWord(up, "UNSERVICEABLE");
+  if (kw == "OBST" || hasWord(up, "OBST") || hasWord(up, "CRANE")) n.rank = 6;
+  else if ((kw == "RWY" || kw == "AD") && closed) n.rank = 0;
+  else if (kw == "RWY") n.rank = 1;
+  else if (kw == "TWY" || kw == "AD" || kw == "APRON") n.rank = 2;
+  else if (kw == "NAV" || kw == "COM" || kw == "SVC" || kw == "IAP" || kw == "ODP" || kw == "SID" || kw == "STAR") n.rank = 3;
+  else n.rank = 4;
+  if (n.alert && n.rank > 1 && n.rank < 6) n.rank--;
+}
+// Read one airport's answer from the FAA NOTAM Search. "in" is the text, or a network stream on the board
+// (the filter keeps only the few fields shown, so a long list fits in memory).
+template <typename In>
+inline bool parseNotams(In&& in, const std::string& where, std::vector<NotamItem>& out, int& total) {
+  JsonDocument filter; filter["totalNotamCount"] = true; filter["error"] = true;
+  JsonObject f = filter["notamList"][0].to<JsonObject>();
+  f["notamNumber"] = true; f["keyword"] = true; f["traditionalMessageFrom4thWord"] = true; f["traditionalMessage"] = true;
+  f["icaoMessage"] = true; f["cancelledOrExpired"] = true; f["status"] = true;
+  JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter))) return false;
+  if (!d["notamList"].is<JsonArray>()) return false;
+  int n = 0;
+  for (JsonObject o : d["notamList"].as<JsonArray>()) {
+    if (o["cancelledOrExpired"] | false) continue;
+    std::string st = upperText(o["status"] | std::string("")); if (st == "CANCELLED" || st == "EXPIRED") continue;
+    NotamItem it; it.where = where; it.number = o["notamNumber"] | std::string("");
+    std::string txt = o["traditionalMessageFrom4thWord"] | std::string("");
+    if (txt.empty()) {
+      txt = o["traditionalMessage"] | std::string("");
+      if (!txt.empty() && txt[0] == '!') {                         // "!TUS 12/034 TUS RWY ..." -> from the fourth word on
+        size_t p = 0; for (int w = 0; w < 3 && p != std::string::npos; w++) { p = txt.find(' ', p); if (p != std::string::npos) while (p < txt.size() && txt[p] == ' ') p++; }
+        if (p != std::string::npos) txt = txt.substr(p);
+      }
+    }
+    if (txt.empty()) {                                             // ICAO form: the plain part sits after "E)"
+      txt = o["icaoMessage"] | std::string(""); size_t e = txt.find("E)");
+      if (e != std::string::npos) { txt = txt.substr(e + 2); size_t f2 = txt.find(" F)"); if (f2 != std::string::npos) txt = txt.substr(0, f2); }
+    }
+    std::string clean; bool sp = false;
+    for (char ch : txt) { if (ch == '\n' || ch == '\r' || ch == '\t' || ch == ' ') { sp = !clean.empty(); continue; } if (sp) clean += ' '; sp = false; clean += ch; }
+    if (clean.empty()) continue;
+    if (clean.size() > 300) clean = clean.substr(0, 297) + "...";
+    it.text = niceNotamTimes(clean);
+    classifyNotam(it, o["keyword"] | std::string(""));
+    out.push_back(it); n++;
+  }
+  total += d["totalNotamCount"] | n;
+  return true;
+}
+inline void sortNotams(std::vector<NotamItem>& v) {
+  std::stable_sort(v.begin(), v.end(), [](const NotamItem& a, const NotamItem& b) { return a.rank < b.rank; });
+}
+// Put the list in the order the airports were typed, most important first within each, and say so
+// for an airport with none listed or whose NOTAMs couldn't be read.
+inline std::vector<NotamItem> groupNotams(const std::vector<std::string>& ids, const std::vector<NotamItem>& all, const std::vector<std::string>& failed) {
+  std::vector<NotamItem> out;
+  for (auto& id : ids) {
+    std::vector<NotamItem> one; for (auto& n : all) if (n.where == id) one.push_back(n);
+    bool bad = std::find(failed.begin(), failed.end(), id) != failed.end();
+    if (one.empty()) { NotamItem n; n.where = id; n.rank = 9; n.alert = bad; n.text = bad ? "Couldn't be read. Check notams.aim.faa.gov." : "None listed."; one.push_back(n); }
+    sortNotams(one); out.insert(out.end(), one.begin(), one.end());
+  }
+  return out;
+}
+// The form the FAA NOTAM Search page itself sends for a search by location.
+inline std::string notamSearchBody(const std::string& id) {
+  return "searchType=0&designatorsForLocation=" + urlEncode(id) + "&designatorForAccountable=&latDegrees=&latMinutes=0&latSeconds=0"
+         "&longDegrees=&longMinutes=0&longSeconds=0&radius=10&sortColumns=5+false&sortDirection=true&designatorForNotamNumberSearch="
+         "&notamNumber=&radiusSearchOnDesignator=false&radiusSearchDesignator=&latitudeDirection=N&longitudeDirection=W&freeFormText="
+         "&flightPathText=&flightPathDivertAirfields=&flightPathBuffer=4&flightPathIncludeNavaids=true&flightPathIncludeArtcc=false"
+         "&flightPathIncludeTfr=true&flightPathIncludeRegulatory=false&flightPathResultsType=All+NOTAMs&archiveDate=&archiveDesignator="
+         "&offset=0&notamsOnly=false&filters=&minRunwayLength=&minRunwayWidth=&runwayTypes=&predefinedAbbreviations=&predefinedTemplateMode="
+         "&flightPathShowPostDate=false&flightPathShowEffDate=true";
+}
+
+/* ---------------- TFRs (tfr.faa.gov) ---------------- */
+struct TfrItem { std::string id, type, state, desc, created; };
+// The states the listed airports are in, from aviationweather.gov airport?ids=...&format=json.
+inline std::vector<std::string> airportStates(const std::string& json) {
+  std::vector<std::string> out; JsonDocument filter; filter[0]["state"] = true;
+  JsonDocument d; if (deserializeJson(d, json, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return out;
+  for (JsonObject o : d.as<JsonArray>()) {
+    std::string s = upperText(o["state"] | std::string(""));
+    if (s.size() == 2 && std::find(out.begin(), out.end(), s) == out.end()) out.push_back(s);
+  }
+  return out;
+}
+// tfr.faa.gov's list of every TFR in the country; keep the ones in the given states.
+template <typename In>
+inline bool parseTfrs(In&& in, const std::vector<std::string>& states, std::vector<TfrItem>& out) {
+  JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
+  f["notam_id"] = true; f["type"] = true; f["state"] = true; f["description"] = true; f["creation_date"] = true;
+  JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return false;
+  for (JsonObject o : d.as<JsonArray>()) {
+    TfrItem t; t.state = upperText(o["state"] | std::string(""));
+    if (std::find(states.begin(), states.end(), t.state) == states.end()) continue;
+    t.id = o["notam_id"] | std::string(""); t.type = o["type"] | std::string(""); t.desc = o["description"] | std::string(""); t.created = o["creation_date"] | std::string("");
+    if (t.desc.size() > 160) t.desc = t.desc.substr(0, 157) + "...";
+    if (out.size() < 30) out.push_back(t);
+  }
+  return true;
+}
+inline std::string tfrTypeText(const std::string& t) {
+  std::string u = upperText(t);
+  if (u == "VIP") return "VIP movement";
+  if (u == "HAZARDS") return "Hazard (fire, disaster)";
+  if (u == "SECURITY") return "Security";
+  if (u == "SPACE OPERATIONS") return "Space operations";
+  if (u == "SPECIAL") return "Special event";
+  if (u == "UAS PUBLIC GATHERING") return "Drone - public gathering";
+  return t.empty() ? std::string("TFR") : t;
+}
+
+/* ---------------- recent flights (MyFlightbook) ---------------- */
+struct FlightRow { std::string date, tail, route, comment; double total = 0, night = 0; int landings = 0, approaches = 0; };
+// The same answer the board already reads for the Hobbs time, so this costs MyFlightbook nothing extra.
+inline bool pickFlights(const char* flightsJson, std::vector<FlightRow>& out) {
+  JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
+  f["Date"] = true; f["TailNumDisplay"] = true; f["Route"] = true; f["Comment"] = true; f["TotalFlightTime"] = true;
+  f["Nighttime"] = true; f["Landings"] = true; f["Approaches"] = true;
+  JsonDocument d; if (deserializeJson(d, flightsJson, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return false;
+  out.clear();
+  for (JsonObject o : d.as<JsonArray>()) {
+    if (out.size() >= 8) break;
+    FlightRow r; std::string dt = o["Date"] | std::string(""); int y, m, dd;
+    r.date = (dt.size() >= 10 && parseDate(dt.substr(0, 10), y, m, dd)) ? dt.substr(0, 10) : "";
+    r.tail = o["TailNumDisplay"] | std::string(""); r.route = o["Route"] | std::string(""); r.comment = o["Comment"] | std::string("");
+    for (auto& ch : r.comment) if (ch == '\n' || ch == '\r') ch = ' ';
+    if (r.comment.size() > 120) r.comment = r.comment.substr(0, 117) + "...";
+    if (r.route.size() > 40) r.route = r.route.substr(0, 37) + "...";
+    r.total = o["TotalFlightTime"] | 0.0; r.night = o["Nighttime"] | 0.0; r.landings = o["Landings"] | 0; r.approaches = o["Approaches"] | 0;
+    out.push_back(r);
+  }
+  return true;
+}
+
+/* ---------------- everything one extra page shows ---------------- */
+struct PageData {
+  int page = PAGE_MAIN; std::string tail, updated, footer, error;
+  std::vector<std::string> ids;
+  std::vector<WxStation> wx;
+  std::vector<NotamItem> notams; int notamTotal = 0; std::vector<std::string> notamFailed;
+  std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates;
+  std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
+  std::vector<FlightRow> flights; bool mfbConnected = false;
+};
+
+} // namespace hb

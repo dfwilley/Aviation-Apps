@@ -52,6 +52,11 @@ jobs:
           g++ -std=c++17 -I "$HOME/Arduino/libraries/ArduinoJson/src" -I hangar-board/HangarBoard hangar-board/tests/test_mfb.cpp -o /tmp/test_mfb
           /tmp/test_mfb
 
+      - name: Check the extra pages (weather, NOTAMs, TFRs, fuel, flights)
+        run: |
+          g++ -std=c++17 -I "$HOME/Arduino/libraries/ArduinoJson/src" -I hangar-board/HangarBoard hangar-board/tests/test_pages.cpp -o /tmp/test_pages
+          /tmp/test_pages
+
       - name: Compile for Raspberry Pi Pico W
         run: arduino-cli compile --fqbn rp2040:rp2040:rpipicow:flash=2097152_262144 --output-dir out/picow hangar-board/HangarBoard
 
