@@ -5,6 +5,7 @@ Read-only: uses mdbtools (mdb-export) on a copy of the database.
 
     python3 make_hangar_data.py <be.accdb> <out.json> [--compare previous.json]
                                 [--board "Hangar Board Data.json"] [--tail N721NE]
+                                [--fuel fuel.json]
 
 With --compare, prints CHANGED or UNCHANGED (ignoring generatedAt), so a
 new file is only written to Dropbox when something in Access changed.
@@ -13,6 +14,13 @@ With --board, also writes the Hangar Board's maintenance list: every recurring
 item and repeating service bulletin with its next due date or Hobbs time. The
 board fetches that file through a private Dropbox link, so save it under the
 same name every day (the board warns when the file is more than a week old).
+
+With --fuel (and --board), adds 100LL prices to the board's file for its Fuel
+prices page. fuel.json is written by the daily task from AirNav:
+    {"checkedAt": "2026-12-02T11:45:00Z",
+     "prices": [{"id": "KRYN", "name": "Ryan Field", "fbo": "...", "self": 6.05,
+                 "full": 0, "posted": "2026-11-30"}, ...]}
+Prices outside $2-$20 a gallon and malformed entries are left out.
 """
 import csv
 import datetime as dt
@@ -204,6 +212,40 @@ def build_board(db, tail="N721NE"):
     return out
 
 
+def read_fuel(path):
+    """Checked list of 100LL prices for the board, and when they were looked up."""
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    prices = raw.get("prices", []) if isinstance(raw, dict) else raw
+    checked = raw.get("checkedAt", "") if isinstance(raw, dict) else ""
+    out = []
+    for p in prices if isinstance(prices, list) else []:
+        if not isinstance(p, dict):
+            continue
+        ident = str(p.get("id", "")).strip().upper()
+        if not re.fullmatch(r"[A-Z0-9]{3,4}", ident) or any(o["id"] == ident for o in out):
+            continue
+        row = {"id": ident}
+        for key in ("name", "fbo"):
+            text = str(p.get(key) or "").strip()
+            if text:
+                row[key] = text[:40]
+        for key in ("self", "full"):
+            value = number(p.get(key))
+            if value is not None and 2 <= value <= 20:
+                row[key] = round(value, 2)
+        posted = str(p.get("posted") or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", posted):
+            row["posted"] = posted
+        if "self" in row or "full" in row:
+            out.append(row)
+        if len(out) >= 16:
+            break
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", checked or ""):
+        checked = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return out, checked
+
+
 def main(argv):
     if len(argv) < 3:
         sys.exit(__doc__)
@@ -224,6 +266,15 @@ def main(argv):
     if "--board" in argv:
         tail = argv[argv.index("--tail") + 1] if "--tail" in argv else "N721NE"
         board = build_board(argv[1], tail)
+        if "--fuel" in argv:
+            try:
+                fuel, checked = read_fuel(argv[argv.index("--fuel") + 1])
+            except (OSError, ValueError) as e:
+                fuel, checked = [], ""
+                print("FUEL unreadable: %s" % e)
+            if fuel:
+                board["fuel"], board["fuelCheckedAt"] = fuel, checked
+            print("FUEL %d airports" % len(fuel))
         with open(argv[argv.index("--board") + 1], "w", encoding="utf-8") as f:
             json.dump(board, f, indent=1, ensure_ascii=False)
             f.write("\n")

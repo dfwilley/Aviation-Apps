@@ -76,6 +76,15 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div><label for="staleMin">Weather out-of-date after (minutes)</label><input id="staleMin" type="number" min="30"></div>
 </div></div>
 
+<h2 id="pages">Extra pages (push button)</h2>
+<div class="card"><label for="pageIds">Airports for the weather, NOTAM, TFR and fuel pages (up to four)</label>
+<input id="pageIds" maxlength="60" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="KTUS KRYN KAVQ E60">
+<div class="g2"><div><label for="buttonPin">Button pin</label><select id="buttonPin"></select></div>
+<div><label for="pageMin">Main screen comes back after (minutes)</label><input id="pageMin" type="number" min="1" max="30"></div></div>
+<div class="row" style="margin-top:10px"><button onclick="nextPage()">Show next page</button></div>
+<p class="muted" id="pageNow"></p>
+<p class="muted">Each press of the button shows the next page: Weather, NOTAMs, TFRs, Fuel prices, Recent flights, then the main screen again. Wire a push button between the button pin and ground (on the Pico W: GP15 is pin 20, and pin 18 next to it is ground). The <b>Show next page</b> button above does the same from your phone. TFRs are listed for the states your airports are in. Fuel prices come once a day with the maintenance file. Recent flights come from MyFlightbook when it is connected. For situational awareness only; always get an official briefing.</p></div>
+
 <h2>Display and wiring</h2>
 <div class="card">
 <label for="panel">E-paper display</label><select id="panel">
@@ -110,8 +119,12 @@ function $(i){return document.getElementById(i)}
 function msg(t,cls){var s=$('status');s.textContent=t;s.className='muted '+(cls||'')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('feedUrl').value=cfg.feedUrl||'';status()}).catch(()=>msg('Could not reach the board','bad'))}
-function status(){fetch('/api/status').then(r=>r.json()).then(s=>{msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
-function fill(){['tail','station','refreshMin','daCaution','staleMin','tach','tachDate','note'].forEach(k=>{$(k).value=cfg[k]==null?'':cfg[k]});
+function status(){fetch('/api/status').then(r=>r.json()).then(s=>{$('pageNow').textContent='On the screen now: '+(s.page||'Main')+' page'+(s.buttonPin<0?' · no button pin in use':'')+' · firmware '+(s.version||'');msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
+function fillPages(){var b=$('buttonPin'),pico=cfg.board=='pico',o='<option value="-2">Usual ('+(pico?'GP15':'GPIO 0, the BOOT button')+')</option><option value="-1">No button</option>';
+ for(var i=0;i<=(pico?28:39);i++){if(pico&&i>=23&&i<=25)continue;o+='<option value="'+i+'">'+(pico?'GP':'GPIO ')+i+'</option>'}
+ b.innerHTML=o;b.value=cfg.buttonPin==null?-2:cfg.buttonPin;$('pageIds').value=cfg.pageIds||'';$('pageMin').value=cfg.pageMin||5}
+function nextPage(){post('/api/page').then(()=>{$('pageNow').textContent='Next page coming up. A three-color screen takes about 20 seconds to redraw.';setTimeout(status,25000)})}
+function fill(){fillPages();['tail','station','refreshMin','daCaution','staleMin','tach','tachDate','note'].forEach(k=>{$(k).value=cfg[k]==null?'':cfg[k]});
  if(cfg.board=='pico'){var o=$('pinPreset').options;o[0].text='Waveshare Pico e-Paper module (Pico plugged into the back)';o[1].text='Adapter board (such as DESPI-C02) wired to the same pins'}
  $('tz').value=cfg.tz||'MST7';$('panel').value=cfg.panel;$('pinPreset').value=cfg.pinPreset;
  if(!$('tachDate').value)$('tachDate').value=new Date().toISOString().slice(0,10);
@@ -133,7 +146,7 @@ function renderItems(){var h='';(cfg.items||[]).forEach((it,i)=>{var k=it.kind||
   if(['dueHours','warnHours','warnDays'].indexOf(k)>=0)v=parseFloat(v);it[k]=v;if(k=='name'&&it.src=='db')it.src='';if(k=='kind')renderItems()}))}
 function addItem(g){cfg.items=cfg.items||[];cfg.items.push({name:'',group:g,kind:'d',dueDate:'',warnDays:30});renderItems()}
 function delItem(i){cfg.items.splice(i,1);renderItems()}
-function gather(){cfg.feedUrl=$('feedUrl').value.trim();['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
+function gather(){cfg.feedUrl=$('feedUrl').value.trim();cfg.pageIds=$('pageIds').value.trim().toUpperCase();cfg.buttonPin=parseInt($('buttonPin').value);cfg.pageMin=parseInt($('pageMin').value)||5;['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
  ['refreshMin','daCaution','staleMin'].forEach(k=>cfg[k]=parseInt($(k).value)||cfg[k]);cfg.tach=parseFloat($('tach').value)||0;
  cfg.panel=+$('panel').value;cfg.pinPreset=+$('pinPreset').value;cfg.pins=cfg.pins||{};
  if(cfg.pinPreset==2)PINS.forEach(k=>cfg.pins[k]=parseInt($('pin_'+k).value));

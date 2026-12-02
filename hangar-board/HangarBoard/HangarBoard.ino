@@ -5,6 +5,8 @@
   airport, plus aircraft maintenance and pilot currency due items. Due items can be
   loaded from the Access maintenance database on the settings page (read-only).
   The Hobbs time can follow the owner's MyFlightbook logbook (read-only, optional).
+  A push button steps through extra pages: weather, NOTAMs, TFRs and fuel prices for airports the owner
+  lists, and recent flights from MyFlightbook. After a few minutes the main screen comes back by itself.
 
   Weather: aviationweather.gov (NWS Aviation Weather Center data API).
   First power-up: join the Wi-Fi network "HangarBoard-Setup" on your phone and
@@ -36,6 +38,7 @@
 #include <time.h>
 #include "board_logic.h"
 #include "board_draw.h"
+#include "pages_draw.h"
 #include "web_assets.h"
 
 using namespace hb;
@@ -50,7 +53,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.7.0";
+static const char* FW_VERSION = "1.8.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -68,6 +71,12 @@ unsigned long lastUpdate = 0;
 bool wantUpdate = true, wantRestart = false, timeOk = false;
 bool missedUpdate = false, missedFeed = false, missedMfb = false;   // skipped for lack of Wi-Fi; done as soon as it returns
 std::string lastMetarRaw, lastTafRaw, lastUpdatedText;
+// Extra pages: the push button (or the phone) moves to the next one; the main screen returns after cfg.pageMin minutes.
+int curPage = PAGE_MAIN, btnPin = -1;
+volatile int pressCount = 0; volatile unsigned long lastPressMs = 0;
+unsigned long pageShownAt = 0;
+std::vector<FuelPrice> feedFuel; std::string feedFuelDate;      // from the daily data file
+std::vector<FlightRow> mfbRecent;                               // from the same MyFlightbook answer that gives the Hobbs time
 
 /* ---------- settings storage ---------- */
 #if HB_PICO
@@ -144,6 +153,13 @@ void showBoard() {
   epd->setFullWindow();
   epd->firstPage();
   do { drawBoard(*epd, data, epdRed); } while (epd->nextPage());
+  epd->hibernate();
+}
+
+void showPageData(const PageData& pd) {
+  epd->setFullWindow();
+  epd->firstPage();
+  do { drawPage(*epd, pd, epdRed); } while (epd->nextPage());
   epd->hibernate();
 }
 
@@ -346,6 +362,7 @@ void mfbCheck() {
     out = ""; code = mfbFlights(false, out); pick = HobbsPick();
     ok = code == 200 && pickHobbs(out.c_str(), cfg.tail, pick);
   }
+  if (ok) pickFlights(out.c_str(), mfbRecent);
   out = "";
   if (!ok) {
     if (code == 200) mfbStatus = "MyFlightbook's answer couldn't be read. The board will try again later.";
@@ -398,6 +415,7 @@ void feedCheck() {
   if (!httpGet(String(link.c_str()), body, code, key)) { feedStatus = feedError(code, feedTakesKey(link)).c_str(); return; }
   if (!parseFeed(body.c_str(), feed)) { feedStatus = "The link opened, but it isn't a Hangar Board Data file."; return; }
   body.clear();
+  feedFuel = feed.fuel; feedFuelDate = feed.fuelDate;
   if (applyFeed(cfg, feed)) { saveConfig(); wantUpdate = true; }
   time_t now = time(nullptr); char t[40]; struct tm lt; localtime_r(&now, &lt); strftime(t, sizeof t, "%a %b %d %H%M", &lt);
   feedStatus = String("Working. ") + (int)feed.items.size() + " items in the file made " + (feed.date.empty() ? "on an unknown date" : fmtDate(feed.date).c_str()) + ".";
@@ -436,7 +454,103 @@ void doUpdate() {
   time_t nx = now + cfg.refreshMin * 60; struct tm nt; localtime_r(&nx, &nt); char nb[8]; strftime(nb, sizeof nb, "%H%M", &nt);
   if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb;
   else data.footer = "No Wi-Fi. The board updates by itself when the network is back.";
-  showBoard();
+  if (curPage == PAGE_MAIN) showBoard();                       // an extra page on the screen stays until its time is up
+}
+
+/* ---------- extra pages ---------- */
+#if HB_PICO
+#define HB_ISR
+#else
+#define HB_ISR IRAM_ATTR
+#endif
+void HB_ISR onButton() {
+  unsigned long t = millis();
+  if (t - lastPressMs > 300) pressCount = pressCount + 1;     // ignore contact bounce
+  lastPressMs = t;
+}
+void setupButton() {
+  btnPin = buttonPinFor(cfg, HB_BOARD);
+  if (btnPin < 0) return;
+  pinMode(btnPin, INPUT_PULLUP);                               // button between the pin and ground
+  attachInterrupt(digitalPinToInterrupt(btnPin), onButton, FALLING);
+}
+int takePresses() { noInterrupts(); int n = pressCount; pressCount = 0; interrupts(); return n; }
+
+// Read a web answer straight into a parser, so a long list never has to sit in memory whole.
+template <typename F>
+int fetchInto(const String& url, const String& postBody, F&& parse) {
+  WiFiClientSecure client; client.setInsecure();               // public data; certificate not pinned (same as the weather)
+  HTTPClient http; http.setTimeout(20000); http.setUserAgent("HangarBoard/1.8 (e-paper status board)");
+  http.useHTTP10(true);                                        // plain (not chunked) answer, so it can be read as it arrives
+  if (!http.begin(client, url)) return -1;
+  int code;
+  if (postBody.length()) { http.addHeader("Content-Type", "application/x-www-form-urlencoded"); code = http.POST(postBody); }
+  else code = http.GET();
+  if (code == 200 && !parse(http.getStream())) code = -2;      // -2: an answer, but not one the board could read
+  http.end();
+  return code;
+}
+String errText(int code) { return code == -2 ? String("unexpected answer") : code < 0 ? String("no connection") : String("error ") + code; }
+
+void fillPage(PageData& pd, time_t now, int off) {
+  pd.ids = pageAirports(cfg);
+  std::string idList = joinIds(pd.ids);
+  if (WiFi.status() != WL_CONNECTED && (pd.page == PAGE_WX || pd.page == PAGE_NOTAM || pd.page == PAGE_TFR)) { pd.error = "no Wi-Fi"; }
+  if (pd.page == PAGE_WX) {
+    std::string m, t; int code = 0;
+    String base = "https://aviationweather.gov/api/data/";
+    if (pd.error.empty()) { httpGet(base + "metar?ids=" + idList.c_str() + "&format=json", m, code); httpGet(base + "taf?ids=" + idList.c_str() + "&format=json", t, code); }
+    pd.wx = fillWxPage(pd.ids, cfg, m, t, (long)now, off);
+  } else if (pd.page == PAGE_NOTAM) {
+    std::vector<NotamItem> all; std::vector<std::string> failed;
+    for (auto& id : pd.ids) {
+      int code = pd.error.empty() ? fetchInto("https://notams.aim.faa.gov/notamSearch/search", notamSearchBody(id).c_str(),
+                                              [&](Stream& s) { return parseNotams(s, id, all, pd.notamTotal); }) : -1;
+      if (code != 200) { failed.push_back(id); pd.error = errText(code).c_str(); }
+    }
+    pd.notamFailed = failed;
+    pd.notams = groupNotams(pd.ids, all, failed);
+  } else if (pd.page == PAGE_TFR) {
+    if (pd.error.empty()) {
+      std::string body; int code = 0;
+      if (httpGet(String("https://aviationweather.gov/api/data/airport?ids=") + idList.c_str() + "&format=json", body, code)) pd.tfrStates = airportStates(body);
+      if (pd.tfrStates.empty()) pd.error = "couldn't look up which state the airports are in";
+      else {
+        code = fetchInto("https://tfr.faa.gov/tfrapi/exportTfrList", "", [&](Stream& s) { return parseTfrs(s, pd.tfrStates, pd.tfrs); });
+        if (code != 200) pd.error = errText(code).c_str();
+      }
+    }
+  } else if (pd.page == PAGE_FUEL) {
+    pd.fuel = feedFuel; pd.fuelDate = feedFuelDate;
+  } else {
+    pd.flights = mfbRecent; pd.mfbConnected = mfb.refresh.length() > 0;
+  }
+}
+
+void goToPage(int page) {
+  curPage = page; pageShownAt = millis();
+  if (page == PAGE_MAIN) {                                     // back to the main screen: fresh data if it's due, else redraw what's there
+    if (millis() - lastUpdate > (unsigned long)cfg.refreshMin * 60000UL || !data.updated.size()) wantUpdate = true; else showBoard();
+    return;
+  }
+#if HB_PICO
+  digitalWrite(LED_BUILTIN, HIGH);                             // the Pico's light shows the board heard the button
+#endif
+  if (!timeOk && WiFi.status() == WL_CONNECTED) startTime();
+  time_t now = time(nullptr); int off = tzOffsetMin(now);
+  PageData pd; pd.page = page; pd.tail = cfg.tail; pd.todayDays = (long)((now + off * 60L) / 86400);
+  fillPage(pd, now, off);
+  char t[48]; struct tm lt; localtime_r(&now, &lt); strftime(t, sizeof t, "%a %b %d %H%M %Z", &lt); pd.updated = timeOk ? t : "";
+  time_t back = now + cfg.pageMin * 60; struct tm bt; localtime_r(&back, &bt); char bb[8]; strftime(bb, sizeof bb, "%H%M", &bt);
+  int next = (page + 1) % PAGE_COUNT;
+  char f[160]; snprintf(f, sizeof f, "Page %d of %d. Press for %s. Main screen returns at %s.", page, PAGE_COUNT - 1, next == PAGE_MAIN ? "the main screen" : pageName(next), timeOk ? bb : "--");
+  pd.footer = f;
+#if HB_PICO
+  digitalWrite(LED_BUILTIN, LOW);
+#endif
+  if (pressCount) return;                                      // pressed again while reading: skip ahead without drawing this one
+  pageShownAt = millis();
+  showPageData(pd);
 }
 
 /* ---------- settings web server ---------- */
@@ -454,12 +568,12 @@ void setupServer() {
     sendJson(s);
   });
   server.on("/api/config", HTTP_POST, []() {
-    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi};
+    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin;
     std::string oldTz = cfg.tz;
     if (!configFromJson(cfg, std::string(server.arg("plain").c_str()), HB_BOARD)) { sendJson("{\"ok\":false}", 400); return; }
     saveConfig();
     int np[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi};
-    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0;
+    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin;
     if (oldTz != cfg.tz) { setenv("TZ", cfg.tz.c_str(), 1); tzset(); }
     sendJson(restart ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true,\"restart\":false}");
     if (restart) wantRestart = true; else wantUpdate = true;
@@ -476,9 +590,11 @@ void setupServer() {
     wantFeed = true; sendJson("{\"ok\":true}");
   });
   server.on("/api/refresh", HTTP_POST, []() { wantUpdate = true; sendJson("{\"ok\":true}"); });
+  server.on("/api/page", HTTP_POST, []() { pressCount = pressCount + 1; sendJson("{\"ok\":true}"); });   // same as pressing the button
   server.on("/api/status", HTTP_GET, []() {
     JsonDocument d; d["updated"] = lastUpdatedText; d["wxError"] = data.wxError; d["metar"] = lastMetarRaw; d["taf"] = lastTafRaw;
     d["ip"] = WiFi.localIP().toString().c_str(); d["version"] = FW_VERSION; d["board"] = HB_BOARD_NAME;
+    d["page"] = pageName(curPage); d["buttonPin"] = btnPin;
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/wifi-reset", HTTP_POST, []() {
@@ -644,6 +760,7 @@ void setup() {
   liveServer = &server;                                        // settings page keeps answering while the screen draws
 #endif
   startTime();
+  setupButton();
   wantUpdate = true; wantMfb = true; wantFeed = true;                            // read the Hobbs time before the first screen is drawn
 }
 
@@ -666,5 +783,7 @@ void loop() {
   if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();
   if (wantUpdate || millis() - lastUpdate > (unsigned long)cfg.refreshMin * 60000UL) doUpdate();
+  if (pressCount) { int n = takePresses(); goToPage((curPage + n) % PAGE_COUNT); }
+  else if (curPage != PAGE_MAIN && millis() - pageShownAt > (unsigned long)cfg.pageMin * 60000UL) goToPage(PAGE_MAIN);
   delay(5);
 }

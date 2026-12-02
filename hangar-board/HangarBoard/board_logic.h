@@ -151,6 +151,9 @@ struct Config {
   std::vector<DueItem> items; std::string note;
   std::string feedUrl;           // private Dropbox link to "Hangar Board Data.json", written daily from the maintenance database
   std::string feedDate;          // the day that file was made, as last read
+  std::string pageIds;           // airports for the extra pages (weather, NOTAMs, TFRs, fuel), e.g. "KTUS KRYN KAVQ"
+  int buttonPin = -2;            // push button that steps through the extra pages: -2 the board's usual pin, -1 none
+  int pageMin = 5;               // minutes an extra page stays up before the main screen comes back
 };
 
 // Which kind of board the program is running on.
@@ -202,6 +205,7 @@ inline std::string configToJson(const Config& c) {
   d["refreshMin"] = c.refreshMin; d["daCaution"] = c.daCaution; d["staleMin"] = c.staleMin;
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
   d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
+  d["pageIds"] = c.pageIds; d["buttonPin"] = c.buttonPin; d["pageMin"] = c.pageMin;
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : c.items) {
     JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["group"] = std::string(1, it.group); o["kind"] = std::string(1, it.kind);
@@ -231,6 +235,9 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (d["note"].is<const char*>()) c.note = d["note"].as<std::string>();
   if (d["feedUrl"].is<const char*>()) { c.feedUrl = d["feedUrl"].as<std::string>(); if (c.feedUrl.size() > 600) c.feedUrl.clear(); }
   if (d["feedDate"].is<const char*>()) c.feedDate = d["feedDate"].as<std::string>();
+  if (d["pageIds"].is<const char*>()) { c.pageIds = d["pageIds"].as<std::string>(); if (c.pageIds.size() > 60) c.pageIds.resize(60); }
+  if (!d["buttonPin"].isNull()) c.buttonPin = std::max(-2, std::min(48, d["buttonPin"].as<int>()));
+  if (!d["pageMin"].isNull()) c.pageMin = std::max(1, std::min(30, d["pageMin"].as<int>()));
   if (d["items"].is<JsonArray>()) {
     c.items.clear();
     for (JsonObject o : d["items"].as<JsonArray>()) {
@@ -397,7 +404,9 @@ inline std::string feedError(int code, bool github) {
   if (github && code == 404) return "GitHub found no file there. Check the link, and that the key can read this repository.";
   return "The file could not be fetched (" + std::to_string(code) + "). The board will try again later.";
 }
-struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; };
+// 100LL prices, looked up once a day by the same task that writes the maintenance list (from AirNav).
+struct FuelPrice { std::string id, name, fbo, posted; double self = 0, full = 0; };
+struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; std::vector<FuelPrice> fuel; std::string fuelDate; };
 inline bool parseFeed(const char* json, Feed& out) {
   JsonDocument d; if (deserializeJson(d, json)) return false;
   if ((d["schema"] | 0) != 1 || !d["items"].is<JsonArray>()) return false;
@@ -418,6 +427,18 @@ inline bool parseFeed(const char* json, Feed& out) {
     it.kind = hasD && hasH ? 'b' : hasH ? 'h' : 'd';
     out.items.push_back(it);
   }
+  for (JsonObject o : d["fuel"].as<JsonArray>()) {                 // optional; older files have none
+    if (out.fuel.size() >= 16) break;
+    FuelPrice f; f.id = o["id"] | std::string(""); if (f.id.empty() || f.id.size() > 5) continue;
+    for (auto& ch : f.id) ch = toupper((unsigned char)ch);
+    f.name = o["name"] | std::string(""); f.fbo = o["fbo"] | std::string(""); f.posted = o["posted"] | std::string("");
+    if (f.name.size() > 40) f.name.resize(40);
+    if (f.fbo.size() > 40) f.fbo.resize(40);
+    if (f.posted.size() > 10) f.posted.resize(10);
+    f.self = o["self"] | 0.0; f.full = o["full"] | 0.0;
+    out.fuel.push_back(f);
+  }
+  std::string fd = d["fuelCheckedAt"] | std::string(""); if (fd.size() >= 10 && parseDate(fd.substr(0, 10), y, m, dd)) out.fuelDate = fd.substr(0, 10);
   return true;
 }
 // Replace the database items on the board with the file's list. The owner's own items are kept, and the
@@ -451,10 +472,15 @@ struct BoardData {
 
 // Turn a METAR JSON response (array from aviationweather.gov) into display text.
 // nowEpoch: current time (UTC seconds); tzOffsetMin: local offset (Arizona = -420).
+inline bool fillWeatherObj(BoardData& b, const Config& c, JsonObject m, long nowEpoch, int tzOffsetMin);
 inline bool fillWeather(BoardData& b, const Config& c, const std::string& metarJson, long nowEpoch, int tzOffsetMin) {
   JsonDocument d; if (deserializeJson(d, metarJson)) { b.wxError = "Weather data unreadable"; return false; }
   JsonObject m = d.is<JsonArray>() ? d[0].as<JsonObject>() : d.as<JsonObject>();
   if (m.isNull()) { b.wxError = "No METAR for " + c.station; return false; }
+  return fillWeatherObj(b, c, m, nowEpoch, tzOffsetMin);
+}
+// One report out of the list (the weather page reads several airports at once).
+inline bool fillWeatherObj(BoardData& b, const Config& c, JsonObject m, long nowEpoch, int tzOffsetMin) {
   char t[96];
   b.fltCat = m["fltCat"] | std::string("");
   b.catAlert = !b.fltCat.empty() && b.fltCat != "VFR";
