@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Explain This Airplane</title>
+<meta name="description" content="N721NE explained for passengers, from the airplane's own operating handbook.">
+<meta name="theme-color" content="#14304f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="This Airplane">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{
+  --navy:#14304f; --navy2:#1f4670; --sky:#e8f1fa; --sand:#faf6ee; --card:#fff; --ink:#1c2430;
+  --muted:#596473; --line:#ddd5c5; --gold:#e0a400; --green:#1d7a4c; --green-bg:#e4f4ea;
+  --book:#f3efe4; --fs:18px;
+}
+*{box-sizing:border-box}
+html{font-size:var(--fs)}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--sand);color:var(--ink);line-height:1.55;-webkit-text-size-adjust:100%}
+a{color:var(--navy2)}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+header{background:linear-gradient(165deg,var(--navy),var(--navy2));color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 16px}
+.top{display:flex;align-items:center;gap:10px;max-width:760px;margin:0 auto}
+.top h1{font-size:1.25rem;margin:0;flex:1;line-height:1.2}
+.top h1 small{display:block;font-size:.72rem;font-weight:400;color:#c7d6e8}
+.iconbtn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:10px;min-width:44px;height:44px;padding:0 10px;font-weight:600}
+main{max-width:760px;margin:0 auto;padding:16px 16px 60px}
+.hello{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:16px}
+.hello h2{margin:0 0 6px;font-size:1.3rem;color:var(--navy)}
+.hello p{margin:0}
+.search{width:100%;padding:12px 14px;font:inherit;border:1.5px solid var(--line);border-radius:12px;background:#fff;margin-bottom:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;text-align:left;color:var(--ink);min-height:92px;display:flex;flex-direction:column;gap:6px}
+.tile .ic{font-size:1.5rem;line-height:1;color:var(--navy2)}
+.tile b{font-size:1rem;line-height:1.25}
+.tile span.n{font-size:.78rem;color:var(--muted)}
+.tile.brief{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tile.brief .ic,.tile.brief span.n{color:#ffd35c}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.linkbtn{background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--navy);font-weight:600}
+h2.sec{font-size:1.35rem;color:var(--navy);margin:4px 0 12px}
+.back{background:none;border:0;color:var(--navy2);font-weight:600;padding:6px 0;margin-bottom:6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:14px}
+.card h3{margin:0 0 8px;font-size:1.12rem;color:var(--navy)}
+.card p.plain{margin:0 0 10px}
+details.book{background:var(--book);border-radius:12px;padding:10px 12px;margin-top:8px}
+details.book summary{font-weight:600;color:var(--navy);cursor:pointer;list-style:none}
+details.book summary::-webkit-details-marker{display:none}
+details.book summary::before{content:"▸ ";}
+details.book[open] summary::before{content:"▾ ";}
+.fact{padding:8px 0;border-top:1px solid #e4dccb;font-size:.92rem}
+.fact:first-of-type{border-top:0}
+.sec-chip{display:inline-block;background:#fff;border:1px solid var(--line);border-radius:6px;padding:0 6px;font-size:.75rem;font-weight:600;color:var(--muted);margin-right:6px;white-space:nowrap}
+.calc{font-size:.85rem;color:var(--muted);margin-top:6px;font-style:italic}
+.words{margin-top:10px;font-size:.9rem}
+.words dt{font-weight:600;color:var(--navy)}
+.words dd{margin:0 0 6px 0}
+ol.brief{padding-left:1.4em;margin:0}
+ol.brief li{margin-bottom:10px}
+.note{font-size:.85rem;color:var(--muted)}
+.check{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.check input{width:22px;height:22px;margin-top:3px;flex:none;accent-color:var(--green)}
+.check q{display:block;font-size:.82rem;color:var(--muted);quotes:none;margin-top:3px}
+.pill{display:inline-block;background:var(--green-bg);color:var(--green);font-weight:600;border-radius:999px;padding:2px 10px;font-size:.8rem}
+.empty{color:var(--muted);text-align:center;padding:30px 0}
+footer{max-width:760px;margin:0 auto;padding:0 16px 40px;color:var(--muted);font-size:.8rem}
+@media print{
+  header,.back,.row,.search,.noprint,footer{display:none!important}
+  body{background:#fff} .card{break-inside:avoid;border-color:#999}
+  details.book{display:block} details.book>*{display:block}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1 id="hdr">Explain This Airplane<small>N721NE, in plain words</small></h1>
+    <button class="iconbtn" id="smaller" type="button" aria-label="Smaller text">A−</button>
+    <button class="iconbtn" id="bigger" type="button" aria-label="Larger text">A+</button>
+  </div>
+</header>
+<main id="app" aria-live="polite"></main>
+<footer id="foot"></footer>
+
+<script src="cards.js"></script>
+<script>
+(function(){
+"use strict";
+var S = window.SOURCE, TOPICS = window.TOPICS, CARDS = window.CARDS;
+var app = document.getElementById("app");
+var TN = {}; TOPICS.forEach(function(t){ TN[t.k] = t; });
+
+function store(k, v){ try{ if(v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){ return null; } }
+function esc(s){ return String(s).replace(/[&<>"']/g, function(c){ return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]; }); }
+
+// Text size
+var sizes = [16,18,20,23,26], si = +(store("eta-size") || 1);
+if(!(si >= 0 && si < sizes.length)) si = 1;
+function applySize(){ document.documentElement.style.setProperty("--fs", sizes[si] + "px"); store("eta-size", String(si)); }
+document.getElementById("smaller").onclick = function(){ if(si > 0){ si--; applySize(); } };
+document.getElementById("bigger").onclick = function(){ if(si < sizes.length-1){ si++; applySize(); } };
+applySize();
+
+function srcLine(){ return "From the " + esc(S.doc) + ", " + esc(S.rev) + " (" + esc(S.date) + ")"; }
+
+function cardHtml(c, showTopic){
+  var h = '<article class="card" id="c-' + c.id + '"><h3>' + esc(c.title) + '</h3>';
+  if(showTopic) h += '<p class="note" style="margin:-4px 0 8px">' + esc(TN[c.t].n) + '</p>';
+  h += '<p class="plain">' + esc(c.plain) + '</p>';
+  h += '<details class="book"><summary>What the airplane\'s handbook says</summary>';
+  c.facts.forEach(function(f){
+    h += '<div class="fact"><span class="sec-chip">' + (/^\d/.test(f.s) ? "Section " : "") + esc(f.s) + '</span>' + esc(f.f) + '</div>';
+  });
+  if(c.calc) h += '<div class="calc">' + esc(c.calc) + '</div>';
+  h += '</details>';
+  if(c.words && c.words.length){
+    h += '<dl class="words">';
+    c.words.forEach(function(w){ h += '<dt>' + esc(w[0]) + '</dt><dd>' + esc(w[1]) + '</dd>'; });
+    h += '</dl>';
+  }
+  return h + '</article>';
+}
+
+function home(q){
+  var h = '<section class="hello"><h2>Welcome aboard</h2><p>Everything here about N721NE is explained in everyday words. Tap <b>What the airplane\'s handbook says</b> on any card to see the exact facts it came from.</p></section>';
+  h += '<input class="search" id="q" type="search" placeholder="Search: fuel, brakes, speed…" aria-label="Search" value="' + esc(q || "") + '">';
+  h += '<div id="results"></div>';
+  app.innerHTML = h;
+  var qi = document.getElementById("q");
+  qi.addEventListener("input", function(){ renderResults(qi.value); history.replaceState(null, "", qi.value ? "#search=" + encodeURIComponent(qi.value) : "#"); });
+  renderResults(q || "");
+}
+function renderResults(q){
+  var box = document.getElementById("results");
+  q = (q || "").trim().toLowerCase();
+  if(!q){
+    var h = '<div class="tiles"><button class="tile brief" type="button" data-go="#briefing"><span class="ic">✓</span><b>Before we fly</b><span class="n">The short version, 9 points</span></button>';
+    TOPICS.forEach(function(t){
+      var n = CARDS.filter(function(c){ return c.t === t.k; }).length;
+      h += '<button class="tile" type="button" data-go="#topic=' + t.k + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><b>' + esc(t.n) + '</b><span class="n">' + n + ' card' + (n > 1 ? "s" : "") + '</span></button>';
+    });
+    h += '</div><div class="row"><button class="linkbtn" type="button" data-go="#words">Words pilots use</button><button class="linkbtn" type="button" data-go="#all">Read everything</button><button class="linkbtn" type="button" data-go="#check">For Dale: source check</button></div>';
+    box.innerHTML = h; return;
+  }
+  var words = q.split(/\s+/);
+  var hits = CARDS.filter(function(c){
+    var hay = (c.title + " " + c.plain + " " + c.facts.map(function(f){ return f.f; }).join(" ") + " " + (c.words || []).map(function(w){ return w.join(" "); }).join(" ")).toLowerCase();
+    return words.every(function(w){ return hay.indexOf(w) >= 0; });
+  });
+  box.innerHTML = hits.length ? hits.map(function(c){ return cardHtml(c, true); }).join("") : '<p class="empty">Nothing found. Try another word, or ask Dale.</p>';
+}
+
+function topic(k){
+  var t = TN[k]; if(!t){ return home(); }
+  var h = '<button class="back" type="button" data-go="#">‹ All topics</button><h2 class="sec">' + esc(t.n) + '</h2>';
+  CARDS.filter(function(c){ return c.t === k; }).forEach(function(c){ h += cardHtml(c); });
+  var i = TOPICS.indexOf(t), nx = TOPICS[i+1];
+  if(nx) h += '<div class="row noprint"><button class="linkbtn" type="button" data-go="#topic=' + nx.k + '">Next: ' + esc(nx.n) + ' ›</button></div>';
+  app.innerHTML = h;
+}
+
+function all(){
+  var h = '<button class="back" type="button" data-go="#">‹ All topics</button><h2 class="sec">Everything</h2><p class="note noprint">Tip: print this page to keep a paper copy. The handbook facts print too.</p>';
+  TOPICS.forEach(function(t){
+    h += '<h2 class="sec" style="font-size:1.15rem;margin-top:22px">' + esc(t.n) + '</h2>';
+    CARDS.filter(function(c){ return c.t === t.k; }).forEach(function(c){ h += cardHtml(c); });
+  });
+  app.innerHTML = h;
+}
+
+function briefing(){
+  var h = '<button class="back" type="button" data-go="#">‹ All topics</button><h2 class="sec">Before we fly</h2><div class="card"><ol class="brief">';
+  window.BRIEFING.forEach(function(b){ h += '<li>' + esc(b) + '</li>'; });
+  h += '</ol><p class="note" style="margin-top:12px">Dale will also brief you on the day: how to get in and out, the harness release, the canopy, and what to do if anything unusual happens.</p></div>';
+  h += '<div class="row noprint"><button class="linkbtn" type="button" id="printBtn">Print this list</button><button class="linkbtn" type="button" data-go="#topic=aboard">Getting in and out ›</button></div>';
+  app.innerHTML = h;
+  document.getElementById("printBtn").onclick = function(){ window.print(); };
+}
+
+function glossary(){
+  var list = [];
+  CARDS.forEach(function(c){ (c.words || []).forEach(function(w){ list.push({w:w[0], d:w[1], c:c}); }); });
+  list.sort(function(a,b){ return a.w.localeCompare(b.w); });
+  var h = '<button class="back" type="button" data-go="#">‹ All topics</button><h2 class="sec">Words pilots use</h2><div class="card"><dl class="words" style="margin:0">';
+  list.forEach(function(x){ h += '<dt>' + esc(x.w) + '</dt><dd>' + esc(x.d) + ' <a href="#topic=' + x.c.t + '" class="note">(' + esc(x.c.title) + ')</a></dd>'; });
+  app.innerHTML = h + '</dl></div>';
+}
+
+// Owner's check: every handbook fact with its source text, ticked off on this device only.
+function check(){
+  var done = {}; try{ done = JSON.parse(store("eta-checked") || "{}") || {}; }catch(e){ done = {}; }
+  var total = 0, ticked = 0;
+  CARDS.forEach(function(c){ c.facts.forEach(function(f, i){ total++; if(done[c.id + ":" + i] === S.rev) ticked++; }); });
+  var h = '<button class="back" type="button" data-go="#">‹ All topics</button><h2 class="sec">For Dale: source check</h2>';
+  h += '<p>Every handbook fact in this app, with the POH section and the text it was copied from (' + esc(S.rev) + '). Tick each one after you compare it with the book. Ticks are kept on this device only and clear themselves when the revision changes.</p>';
+  h += '<p><span class="pill" id="tally">' + ticked + ' of ' + total + ' checked</span></p>';
+  h += '<p class="note">The explanations above each fact are Claude\'s plain-language wording and are not in the POH. One card (Why weight matters) includes a calculation that uses 6 lb per gallon for avgas, which is not a POH figure.</p>';
+  CARDS.forEach(function(c){
+    h += '<div class="card"><h3>' + esc(c.title) + '</h3>';
+    c.facts.forEach(function(f, i){
+      var key = c.id + ":" + i;
+      h += '<label class="check"><input type="checkbox" data-k="' + key + '"' + (done[key] === S.rev ? " checked" : "") + '><span><span class="sec-chip">' + esc(f.s) + '</span>' + esc(f.f) + '<q>POH: ' + esc(f.src) + '</q></span></label>';
+    });
+    h += '</div>';
+  });
+  app.innerHTML = h;
+  app.querySelectorAll("input[data-k]").forEach(function(cb){
+    cb.addEventListener("change", function(){
+      var k = cb.getAttribute("data-k");
+      if(cb.checked) done[k] = S.rev; else delete done[k];
+      store("eta-checked", JSON.stringify(done));
+      var n = 0; Object.keys(done).forEach(function(x){ if(done[x] === S.rev) n++; });
+      document.getElementById("tally").textContent = n + " of " + total + " checked";
+    });
+  });
+}
+
+function route(){
+  var hsh = location.hash.slice(1);
+  window.scrollTo(0, 0);
+  if(hsh.indexOf("topic=") === 0) return topic(hsh.slice(6));
+  if(hsh.indexOf("search=") === 0) return home(decodeURIComponent(hsh.slice(7)));
+  if(hsh === "briefing") return briefing();
+  if(hsh === "words") return glossary();
+  if(hsh === "all") return all();
+  if(hsh === "check") return check();
+  home();
+}
+document.addEventListener("click", function(e){
+  var b = e.target.closest("[data-go]"); if(!b) return;
+  e.preventDefault(); location.hash = b.getAttribute("data-go");
+  if(b.getAttribute("data-go") === "#" && !location.hash.slice(1)) route();
+});
+window.addEventListener("hashchange", route);
+document.getElementById("foot").innerHTML = srcLine() + '. Facts are quoted from the handbook; the explanations are plain-language summaries checked against it. Dale\'s briefing on the day always comes first. <br>Works offline once opened. On iPhone: Share, then Add to Home Screen.';
+route();
+
+if("serviceWorker" in navigator && location.protocol === "https:"){
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+}
+})();
+</script>
+</body>
+</html>
