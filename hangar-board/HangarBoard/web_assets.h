@@ -83,7 +83,7 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div><label for="pageMin">Main screen comes back after (minutes)</label><input id="pageMin" type="number" min="1" max="30"></div></div>
 <div class="row" style="margin-top:10px"><button onclick="nextPage()">Show next page</button></div>
 <p class="muted" id="pageNow"></p>
-<p class="muted">Each press of the button shows the next page: Weather, NOTAMs, TFRs, Fuel prices, Recent flights, then the main screen again. Wire a push button between the button pin and ground (on the Pico W: GP15 is pin 20, and pin 18 next to it is ground). The <b>Show next page</b> button above does the same from your phone. TFRs are listed for the states your airports are in. Fuel prices come once a day with the maintenance file. Recent flights come from MyFlightbook when it is connected. For situational awareness only; always get an official briefing.</p></div>
+<p class="muted">Each press of the button shows the next page: Weather, NOTAMs, TFRs, Recent flights, Fuel prices, then the main screen again. Wire a push button between the button pin and ground (on the Pico W: GP15 is pin 20, and pin 18 next to it is ground). The <b>Show next page</b> button above does the same from your phone. TFRs are listed for the states your airports are in. Fuel prices come once a day with the maintenance file. Recent flights come from MyFlightbook when it is connected. For situational awareness only; always get an official briefing.</p></div>
 
 <h2>Display and wiring</h2>
 <div class="card">
