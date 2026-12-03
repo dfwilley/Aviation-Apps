@@ -1,0 +1,240 @@
+{
+ "version": 1,
+ "updated": "2026-12-03",
+ "items": [
+  {
+   "id": "vaf-3d-sticky",
+   "name": "VAF 3D printing sticky thread",
+   "kind": "collection",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/vaf-3d-printing-sticky-helping-promote-diy-3d-creating-printing-and-enjoying.238471/",
+   "summary": "The Van's Air Force running list of free RV designs, with a link to where each file lives. It lists a wheel chock, an open canopy lock, rudder pedal grips, an RV-14 tank cradle and more. The best place to start."
+  },
+  {
+   "id": "rv10-wiki-3d",
+   "name": "RV-10 wiki: 3D-printed tools and parts",
+   "kind": "collection",
+   "fits": [
+    "RV-10"
+   ],
+   "source": "rv10.org",
+   "url": "https://rv10.org/wiki/3D-Printed_Tools_and_Parts",
+   "summary": "A builders' wiki page that collects printable tools and parts for the RV-10, including Les Kearney's collection. Many of the shop tools carry over to other RVs."
+  },
+  {
+   "id": "vaf-tools-made",
+   "name": "Tools you modified or made (thread)",
+   "kind": "collection",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://www.vansairforce.net/threads/tools-you-modified-made.186682/post-1461704",
+   "summary": "A long builders' thread of home-made and modified shop tools. Not all are printed, but it is full of ideas worth modelling."
+  },
+  {
+   "id": "jeraero-rv10-tools",
+   "name": "RV-10 assembly tools set",
+   "kind": "organizer",
+   "fits": [
+    "RV-10",
+    "All RVs"
+   ],
+   "by": "Jeremy Williams",
+   "source": "Van's Air Force forum (files on Thangs)",
+   "url": "https://vansairforce.net/goto/post?id=1549109",
+   "summary": "Cleco stands and trays, storage bins, rivet set holders, drill bit trays and trailing edge wedge jigs. The forum post links to the files on Thangs (user jwilliams2020). One builder found the cleco holder too big for an Ender 3 print bed."
+  },
+  {
+   "id": "rvjimd-drill-guides",
+   "name": "Torque tube drill guides and other RV-10 prints",
+   "kind": "jig",
+   "fits": [
+    "RV-10"
+   ],
+   "by": "Jim Delveau (rvjimd)",
+   "source": "Thingiverse",
+   "url": "https://www.thingiverse.com/rvjimd/designs",
+   "summary": "Printed guides that locate the holes on the torque tubes, recommended on the forum as better than taping on a paper template. The page shows all of his designs."
+  },
+  {
+   "id": "dimple-die-holder",
+   "name": "Dimple Die Holder (8x6)",
+   "kind": "organizer",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "Printables",
+   "url": "https://www.printables.com/model/667006-dimple-die-holder-8x6",
+   "summary": "A tray that holds dimple dies and countersink cutters, made by a builder for aluminum kit aircraft work."
+  },
+  {
+   "id": "tank-cradle-rv14",
+   "name": "3D printed RV-14 tank cradle",
+   "kind": "jig",
+   "fits": [
+    "RV-14"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/vaf-3d-printing-sticky-helping-promote-diy-3d-creating-printing-and-enjoying.238471/",
+   "summary": "A printed cradle that holds an RV-14 fuel tank while you work on it. It is listed in the VAF sticky thread, which links to the files."
+  },
+  {
+   "id": "wingtip-closeout-bender",
+   "name": "Bending tool and wedges for the wing tip closeout",
+   "kind": "jig",
+   "fits": [
+    "See thread"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/3d-print-bending-tool-and-wedges-for-wing-tip-closeout.239140/",
+   "summary": "A printed bending tool with a wedge for each angle the closeout part has to be bent to (plans page 17-06), in place of the wooden tool the plans describe. Files are in the thread."
+  },
+  {
+   "id": "pushrod-drill-jig",
+   "name": "3D printed pushrod drill jig",
+   "kind": "jig",
+   "fits": [
+    "See thread"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/3d-printed-pushrod-drill-jig.162963/",
+   "summary": "A builders' thread on a printed jig for drilling pushrod tubes squarely."
+  },
+  {
+   "id": "ez-cowl-jig",
+   "name": "EZ Cowl 3D printed jig",
+   "kind": "jig",
+   "fits": [
+    "See thread"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/ez-cowl-3d-printed-jig.237192/",
+   "summary": "A builders' thread on a printed jig that holds and supports the front of the cowl while it is being fitted."
+  },
+  {
+   "id": "wheel-pant-mold",
+   "name": "3D printed wheel pant mold",
+   "kind": "jig",
+   "fits": [
+    "See thread"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/3d-printed-wheel-pant-mold.247191/",
+   "summary": "A builders' thread on printing a mold for laying up fiberglass wheel pants."
+  },
+  {
+   "id": "spinner-proxies",
+   "name": "Hartzell hub and blade stand-ins for fitting the spinner",
+   "kind": "jig",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "Van's Air Force forum",
+   "linkIsSearch": true,
+   "url": "https://www.google.com/search?q=site%3Avansairforce.net+Hartzell+spinner+proxy+hub+blade+3D+print+STL",
+   "summary": "Printable stand-ins for the common Hartzell hubs and blade roots, so the spinner can be cut and fitted without the real prop on the airplane. Shared on the forum as STL and 3MF files."
+  },
+  {
+   "id": "axle-jig-gauges",
+   "name": "Axle alignment jig, rod end bearing gauge, elevator bellcrank template",
+   "kind": "jig",
+   "fits": [
+    "See thread"
+   ],
+   "source": "Van's Air Force forum",
+   "linkIsSearch": true,
+   "url": "https://www.google.com/search?q=site%3Avansairforce.net+3D+print+axle+alignment+jig+rod+end+bearing+gauge+elevator+bellcrank+template",
+   "summary": "Three small printed shop aids shared in one forum thread."
+  },
+  {
+   "id": "sb-00067-fixture",
+   "name": "RV-12 Service Bulletin SB-00067 fixture",
+   "kind": "jig",
+   "fits": [
+    "RV-12"
+   ],
+   "source": "Printables",
+   "url": "https://www.printables.com/model/558581-vans-rv12-service-bulletin-sb-00067-fixture",
+   "summary": "A printed fixture for doing the work in Van's RV-12 service bulletin SB-00067."
+  },
+  {
+   "id": "wheel-chock-55",
+   "name": "5.5in Aircraft Wheel Chock",
+   "kind": "tool",
+   "fits": [
+    "All RVs"
+   ],
+   "by": "JS_SunnyFlorida",
+   "source": "Printables",
+   "linkIsSearch": true,
+   "url": "https://www.printables.com/search/models?q=5.5in%20Aircraft%20Wheel%20Chock",
+   "summary": "A low chock for 5.5 inch wheels that fits under the wheel pants."
+  },
+  {
+   "id": "wheel-chock-thread",
+   "name": "3D printed wheel chock for my RV (thread)",
+   "kind": "tool",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "Van's Air Force forum",
+   "url": "https://vansairforce.net/threads/3d-printed-wheel-chock-for-my-rv.232206/",
+   "summary": "A builders' thread on printed wheel chocks, including which plastics hold up to sun and heat (ASA is recommended over ABS)."
+  },
+  {
+   "id": "canopy-lock-rv12",
+   "name": "Van's RV-12 Aircraft Open Canopy Lock",
+   "kind": "tool",
+   "fits": [
+    "RV-12"
+   ],
+   "by": "JS_SunnyFlorida",
+   "source": "Printables",
+   "linkIsSearch": true,
+   "url": "https://www.printables.com/search/models?q=Van%27s%20RV-12%20Aircraft%20Open%20Canopy%20Lock",
+   "summary": "Holds an open canopy open so a gust of wind can't slam it shut."
+  },
+  {
+   "id": "rudder-pedal-grips",
+   "name": "Vans RV Rudder Pedal Bottom Grips",
+   "kind": "part",
+   "fits": [
+    "All RVs"
+   ],
+   "source": "MakerWorld",
+   "linkIsSearch": true,
+   "url": "https://makerworld.com/en/search/models?keyword=Vans%20RV%20Rudder%20Pedal%20Bottom%20Grips",
+   "summary": "Printed extensions for the bottom of the rudder pedals that give more grip. This one goes in the airplane, so it is your call as the builder."
+  },
+  {
+   "id": "vans-panel-cad",
+   "name": "Van's instrument panel CAD models (2D and 3D)",
+   "kind": "cad",
+   "fits": [
+    "RV-14",
+    "RV-10",
+    "RV-8",
+    "RV-7",
+    "RV-9"
+   ],
+   "source": "Van's Aircraft (Kitplanes article)",
+   "url": "https://www.kitplanes.com/vans-3d-cad-panel-models-released/",
+   "summary": "Van's publishes 2D and 3D models of the panel and sub panel area, in a format SolidWorks opens. The article explains them; the files are on Van's downloads page under Instrument Panel Data Sets. Garmin and Dynon publish 3D models of their own boxes."
+  },
+  {
+   "id": "rv10-kit-card",
+   "name": "RV-10 Airplane Kit Card",
+   "kind": "other",
+   "fits": [
+    "RV-10"
+   ],
+   "source": "Printables",
+   "url": "https://www.printables.com/model/375252-rv-10-airplane-kit-card",
+   "summary": "Just for fun: a snap-apart RV-10 model printed flat as a card."
+  }
+ ]
+}
