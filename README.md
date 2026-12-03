@@ -9,6 +9,7 @@ N721NE and flying-related apps, kept together in one place. Each app lives in it
 | Cruise Perf | `cruise-performance/` | Native iPhone | TestFlight, or for Sideloadly: Actions → *Cruise Perf - build iPhone app (run by hand)* → Run workflow |
 | Electrical System | `electrical-system/` | Native iPhone | The `.ipa` on the Releases page, installed with Sideloadly |
 | Engine Ear | `engine-ear/` | Native iPhone | [iPhone .ipa](https://github.com/dfwilley/Aviation-Apps/releases/download/engine-ear-latest/EngineEar.ipa), installed with Sideloadly |
+| RV CAD Catalog | `rv-cad-catalog/` | Native iPhone | [iPhone .ipa](https://github.com/dfwilley/Aviation-Apps/releases/download/rv-cad-catalog-latest/RVCADCatalog.ipa), installed with Sideloadly |
 | Fuel Planner | `fuel-planner/` | Web app | https://dfwilley.github.io/Aviation-Apps/fuel-planner/ |
 | N721NE To Do List | `N721NE-To-Do-List/` | Web app | https://dfwilley.github.io/Aviation-Apps/N721NE-To-Do-List/ |
 | KTUS Greenie Board | `greenie-board/` | Web app, plus an iPhone app (`greenie-board/ios/`) for Sideloadly | https://dfwilley.github.io/Aviation-Apps/greenie-board/ · [iPhone .ipa](https://github.com/dfwilley/Aviation-Apps/releases/download/greenie-board-latest/GreenieBoard.ipa) |
