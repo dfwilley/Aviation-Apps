@@ -57,13 +57,41 @@ inline void drawWxPage(Painter& p, const PageData& d) {
   }
 }
 
+// TFRs for the airports' states, in a short band above the NOTAMs. Returns where the NOTAMs can start.
+inline int drawTfrBand(Painter& p, const PageData& d) {
+  const int L = 14, R = 786; int y = 66;
+  std::string where = d.tfrStates.empty() ? std::string("the area") : joinIds(d.tfrStates, ", ");
+  if (!d.tfrError.empty()) {
+    int x = p.alertMark(L, y - 2);
+    p.text(&FreeSansBold9pt7b, x, y, "TFRs couldn't be read (" + d.tfrError + "). Check tfr.faa.gov before flight.", p.alertColor());
+    y += 22;
+  } else if (d.tfrs.empty()) {
+    p.text(&FreeSansBold9pt7b, L, y, "TFRs: none listed in " + where + ".", C_BLACK); y += 22;
+  } else {
+    const int maxRows = 3; int rows = std::min<int>(maxRows, d.tfrs.size());
+    for (int i = 0; i < rows; i++) {
+      const TfrItem& t = d.tfrs[i];
+      int x = p.alertMark(L, y - 2);
+      x = p.text(&FreeSansBold9pt7b, x, y, "TFR " + t.state + "  " + tfrTypeText(t.type) + ":", p.alertColor()) + 8;
+      std::string rest = t.desc + (t.id.empty() ? "" : "  (" + t.id + ")");
+      while (rest.size() > 4 && p.width(&FreeSans9pt7b, rest) > R - x) rest = rest.substr(0, rest.size() - 4) + "...";
+      p.text(&FreeSans9pt7b, x, y, rest, C_BLACK); y += 20;
+    }
+    if ((int)d.tfrs.size() > rows) { char b[64]; snprintf(b, sizeof b, "+ %d more TFRs in %s - see tfr.faa.gov", (int)d.tfrs.size() - rows, where.c_str()); p.text(&FreeSansBold9pt7b, L, y, b, p.alertColor()); y += 20; }
+    y += 2;
+  }
+  p.g.drawFastHLine(L, y - 12, R - L, C_BLACK);
+  return y + 12;
+}
+
 inline void drawNotamPage(Painter& p, const PageData& d) {
-  const int colW = 376, xs[2] = {14, 410}, top = 66, bottom = 428;
+  const int colW = 376, xs[2] = {14, 410}, bottom = 428;
+  const int top = drawTfrBand(p, d);
   if (d.notams.empty()) {
     if (!d.notamFailed.empty() && d.notamFailed.size() == d.ids.size())
-      drawPageNote(p, 90, "NOTAMs couldn't be read", "The FAA NOTAM Search didn't answer as expected" + (d.error.empty() ? std::string(".") : " (" + d.error + ").") +
+      drawPageNote(p, top + 24, "NOTAMs couldn't be read", "The FAA NOTAM Search didn't answer as expected" + (d.error.empty() ? std::string(".") : " (" + d.error + ").") +
                    " Check NOTAMs at notams.aim.faa.gov or 1800wxbrief.com before flight.");
-    else drawPageNote(p, 90, "No current NOTAMs found", "None were listed for " + joinIds(d.ids, ", ") + ". Always confirm in an official briefing.");
+    else drawPageNote(p, top + 24, "No current NOTAMs found", "None were listed for " + joinIds(d.ids, ", ") + ". Always confirm in an official briefing.");
     return;
   }
   int col = 0, y = top, shown = 0; std::string lastWhere;
@@ -80,32 +108,44 @@ inline void drawNotamPage(Painter& p, const PageData& d) {
     for (auto& ln : lines) { p.text(n.alert ? &FreeSansBold9pt7b : &FreeSans9pt7b, tx, y, ln, c); y += 19; }
     y += 5; shown++;
   }
-  p.g.drawFastVLine(400, 52, 400, C_BLACK);
+  p.g.drawFastVLine(400, top - 18, 452 - (top - 18), C_BLACK);
   if (shown < (int)d.notams.size()) {
-    char b[96]; snprintf(b, sizeof b, "+ %d more not shown (lowest priority: obstacles, cranes, other)", (int)d.notams.size() - shown);
+    char b[96]; snprintf(b, sizeof b, "+ %d more not shown (obstacles, cranes, other)", (int)d.notams.size() - shown);
     p.g.fillRect(401, 434, 399, 20, C_WHITE);
     p.text(&FreeSans9pt7b, 410, 450, b, C_BLACK);
   }
 }
 
-inline void drawTfrPage(Painter& p, const PageData& d) {
-  const int L = 14, R = 786; int y = 70;
-  std::string where = d.tfrStates.empty() ? std::string("the area") : joinIds(d.tfrStates, ", ");
-  if (!d.error.empty()) { drawPageNote(p, 90, "TFRs couldn't be read", "tfr.faa.gov didn't answer (" + d.error + "). Check tfr.faa.gov or 1800wxbrief.com before flight."); return; }
-  p.text(&FreeSans9pt7b, L, y, "Every TFR in " + where + " (states of " + joinIds(d.ids, ", ") + "). Shapes and distances: tfr.faa.gov.", C_BLACK); y += 34;
-  if (d.tfrs.empty()) { p.text(&FreeSansBold18pt7b, L, y + 20, "No TFRs listed in " + where, C_BLACK); return; }
-  int shown = 0; const int DX = 300;
-  for (auto& t : d.tfrs) {
-    auto lines = p.wrap(&FreeSans12pt7b, t.desc, R - L - DX);
-    int need = std::max(46, 24 * (int)lines.size());
-    if (y + need - 20 > 446) break;
-    int x = p.alertMark(L, y - 4, 14);
-    p.text(&FreeSansBold12pt7b, x, y, tfrTypeText(t.type), p.alertColor());
-    p.text(&FreeSans9pt7b, L, y + 22, "NOTAM " + t.id + (t.created.empty() ? "" : "   issued " + t.created), C_BLACK);
-    int yy = y; for (auto& ln : lines) { p.text(&FreeSans12pt7b, L + DX, yy, ln, C_BLACK); yy += 24; }
-    y += need; p.g.drawFastHLine(L, y - 10, R - L, C_BLACK); y += 22; shown++;
+// Open items from the N721NE To Do List, in two columns: dated ones first, overdue in the alert color.
+inline void drawTodoPage(Painter& p, const PageData& d) {
+  const int colW = 376, xs[2] = {14, 410}, top = 96, bottom = 428;
+  if (!d.todoSetUp) { drawPageNote(p, 90, "To Do list isn't set up", "This page reads your N721NE To Do List with the same GitHub link and key as the automatic maintenance list. Paste those on the settings page (http://hangarboard.local)."); return; }
+  if (!d.error.empty()) { drawPageNote(p, 90, "To Do list couldn't be read", "GitHub didn't give the list (" + d.error + "). The board will try again the next time this page comes up."); return; }
+  if (d.todo.empty()) { p.text(&FreeSansBold18pt7b, 14, 110, "Nothing open on the To Do list", C_BLACK); return; }
+  char h[48]; snprintf(h, sizeof h, "%d open item%s", d.todoOpen, d.todoOpen == 1 ? "" : "s");
+  p.text(&FreeSansBold12pt7b, 14, 68, h, C_BLACK);
+  p.g.drawFastHLine(14, 78, 772, C_BLACK);
+  int col = 0, y = top, shown = 0;
+  for (auto& t : d.todo) {
+    int dy, dm, dd; bool late = !t.due.empty() && parseDate(t.due, dy, dm, dd) && daysFromCivil(dy, dm, dd) < d.todayDays;
+    std::string dueTxt; if (!t.due.empty()) { dueTxt = fmtDate(t.due); dueTxt = (late ? "OVERDUE " : "due ") + dueTxt; }
+    const GFXfont* f = late ? &FreeSansBold9pt7b : &FreeSans9pt7b;
+    auto lines = p.wrap(f, t.title, colW - 24);
+    if (lines.size() > 2) { lines.resize(2); lines[1] += "..."; }
+    int need = 19 * (int)lines.size() + (dueTxt.empty() ? 0 : 19) + 7;
+    if (y + need - 19 > bottom) { if (col == 1) break; col = 1; y = top; if (y + need - 19 > bottom) break; }
+    int x = xs[col]; uint16_t c = late ? p.alertColor() : C_BLACK;
+    p.g.drawRect(x, y - 12, 12, 12, C_BLACK);                    // an empty tick box
+    for (auto& ln : lines) { p.text(f, x + 22, y, ln, c); y += 19; }
+    if (!dueTxt.empty()) { p.text(&FreeSansBold9pt7b, x + 22, y, dueTxt, c); y += 19; }
+    y += 7; shown++;
   }
-  if (shown < (int)d.tfrs.size()) { char b[48]; snprintf(b, sizeof b, "+ %d more - see tfr.faa.gov", (int)d.tfrs.size() - shown); p.text(&FreeSansBold9pt7b, L, 450, b, p.alertColor()); }
+  p.g.drawFastVLine(400, 84, 452 - 84, C_BLACK);
+  if (shown < d.todoOpen) {
+    char b[64]; snprintf(b, sizeof b, "+ %d more on the To Do List page", d.todoOpen - shown);
+    p.g.fillRect(401, 434, 399, 20, C_WHITE);
+    p.text(&FreeSans9pt7b, 410, 450, b, C_BLACK);
+  }
 }
 
 inline void drawFuelPage(Painter& p, const PageData& d) {
@@ -184,7 +224,7 @@ inline void drawPage(Adafruit_GFX& gfx, const PageData& d, bool hasRed) {
   switch (d.page) {
     case PAGE_WX: drawWxPage(p, d); break;
     case PAGE_NOTAM: drawNotamPage(p, d); break;
-    case PAGE_TFR: drawTfrPage(p, d); break;
+    case PAGE_TODO: drawTodoPage(p, d); break;
     case PAGE_FUEL: drawFuelPage(p, d); break;
     default: drawFlightsPage(p, d); break;
   }

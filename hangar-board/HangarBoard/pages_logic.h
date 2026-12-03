@@ -5,9 +5,9 @@
 
 namespace hb {
 
-enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_TFR, PAGE_FLIGHTS, PAGE_FUEL, PAGE_COUNT };   // the order the button steps through
+enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_FLIGHTS, PAGE_FUEL, PAGE_TODO, PAGE_COUNT };   // the order the button steps through. NOTAMs and TFRs share a page
 inline const char* pageName(int p) {
-  static const char* n[] = {"Main", "Weather", "NOTAMs", "TFRs", "Recent flights", "Fuel prices"};
+  static const char* n[] = {"Main", "Weather", "NOTAMs and TFRs", "Recent flights", "Fuel prices", "To Do list"};
   return p >= 0 && p < PAGE_COUNT ? n[p] : "";
 }
 
@@ -257,13 +257,54 @@ inline bool pickFlights(const char* flightsJson, std::vector<FlightRow>& out) {
   return true;
 }
 
+/* ---------------- the owner's To Do list ---------------- */
+struct TodoItem { std::string title, type, due; };
+// The To Do list sits beside the maintenance list in the same private GitHub repository, so the board
+// reads it with the link and key it already has: ".../contents/hangar-board.json" -> ".../contents/list.json".
+inline std::string todoUrlFor(const std::string& feedUrl) {
+  if (!feedTakesKey(feedUrl)) return "";
+  size_t c = feedUrl.find("/contents/"), q = feedUrl.find('?'), slash = feedUrl.rfind('/', q == std::string::npos ? q : q - 1);
+  if (c == std::string::npos || slash == std::string::npos || slash < c) return "";
+  return feedUrl.substr(0, slash + 1) + "list.json" + (q == std::string::npos ? "" : feedUrl.substr(q));
+}
+inline std::string todoTypeText(const std::string& t) {
+  if (t == "flight") return "Flight test";
+  if (t == "ground") return "Ground test";
+  if (t == "inspection") return "Inspection";
+  if (t == "records") return "Records";
+  if (t == "experience") return "Experience";
+  return t;
+}
+// Keep what is still open: items with a due date first (soonest first), then the rest in the list's own order.
+template <typename In>
+inline bool parseTodo(In&& in, std::vector<TodoItem>& out, int& openCount) {
+  JsonDocument filter; JsonObject f = filter["items"][0].to<JsonObject>();
+  f["title"] = true; f["type"] = true; f["status"] = true; f["due"] = true;
+  JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter)) || !d["items"].is<JsonArray>()) return false;
+  out.clear(); openCount = 0; std::vector<TodoItem> dated, plain;
+  for (JsonObject o : d["items"].as<JsonArray>()) {
+    std::string st = o["status"] | std::string("open"); if (st == "done") continue;
+    TodoItem t; t.title = o["title"] | std::string(""); if (t.title.empty()) continue;
+    for (auto& ch : t.title) if (ch == '\n' || ch == '\r' || ch == '\t' || (unsigned char)ch > 126) ch = ' ';   // the screen's letters are plain ones only
+    if (t.title.size() > 110) t.title = t.title.substr(0, 107) + "...";
+    t.type = o["type"] | std::string(""); std::string due = o["due"] | std::string(""); int y, m, dd;
+    if (due.size() >= 10 && parseDate(due.substr(0, 10), y, m, dd)) t.due = due.substr(0, 10);
+    openCount++;
+    if (dated.size() + plain.size() < 40) (t.due.empty() ? plain : dated).push_back(t);
+  }
+  std::stable_sort(dated.begin(), dated.end(), [](const TodoItem& a, const TodoItem& b) { return a.due < b.due; });
+  out = dated; out.insert(out.end(), plain.begin(), plain.end());
+  return true;
+}
+
 /* ---------------- everything one extra page shows ---------------- */
 struct PageData {
   int page = PAGE_MAIN; std::string tail, updated, footer, error;
   std::vector<std::string> ids;
   std::vector<WxStation> wx;
   std::vector<NotamItem> notams; int notamTotal = 0; std::vector<std::string> notamFailed;
-  std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates;
+  std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates; std::string tfrError;
+  std::vector<TodoItem> todo; int todoOpen = 0; bool todoSetUp = false;
   std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
   std::vector<FlightRow> flights; bool mfbConnected = false;
 };

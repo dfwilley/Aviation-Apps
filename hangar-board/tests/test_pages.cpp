@@ -86,6 +86,24 @@ int main() {
     check("line breaks in remarks become spaces", r[0].comment == "Fuel run line two");
     check("an error page is not a flight list", !pickFlights("Error", r)); }
 
+  // To Do list
+  { check("the To Do list sits beside the maintenance list", todoUrlFor("https://api.github.com/repos/someone/some-data/contents/hangar-board.json") == "https://api.github.com/repos/someone/some-data/contents/list.json");
+    check("a branch on the link is kept", todoUrlFor("https://api.github.com/repos/someone/some-data/contents/hangar-board.json?ref=main") == "https://api.github.com/repos/someone/some-data/contents/list.json?ref=main");
+    check("no To Do link without a GitHub link", todoUrlFor("").empty() && todoUrlFor("https://www.dropbox.com/s/abc/file.json?dl=0").empty());
+    const char* list = "{\"version\":1,\"items\":["
+      "{\"id\":\"a\",\"type\":\"flight\",\"title\":\"Stall speed check\",\"status\":\"open\"},"
+      "{\"id\":\"b\",\"type\":\"records\",\"title\":\"Fix the logbook entry\",\"status\":\"done\",\"done\":\"2026-11-23\"},"
+      "{\"id\":\"c\",\"type\":\"inspection\",\"title\":\"ELT battery\",\"status\":\"open\",\"due\":\"2027-11-30\"},"
+      "{\"id\":\"d\",\"type\":\"inspection\",\"title\":\"Transponder check\",\"status\":\"open\",\"due\":\"2026-09-30\"},"
+      "{\"id\":\"e\",\"type\":\"ground\",\"title\":\"\",\"status\":\"open\"}],\"deleted\":{\"x\":1}}";
+    std::vector<TodoItem> t; int open = 0; bool ok = parseTodo(list, t, open);
+    check("only open items with a title are kept", ok && open == 3 && t.size() == 3);
+    check("dated items come first, soonest first", ok && t.size() == 3 && t[0].title == "Transponder check" && t[0].due == "2026-09-30" && t[1].title == "ELT battery" && t[2].title == "Stall speed check" && t[2].due.empty());
+    check("item kinds are named in plain words", todoTypeText("flight") == "Flight test" && todoTypeText("records") == "Records");
+    std::vector<TodoItem> t2; int o2 = 0;
+    check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", t2, o2) && !parseTodo("{\"schema\":1}", t2, o2)); }
+  check("the button order: weather, NOTAMs and TFRs together, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "NOTAMs and TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
 }
