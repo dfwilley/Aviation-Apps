@@ -5,9 +5,9 @@
 
 namespace hb {
 
-enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_TFR, PAGE_FUEL, PAGE_FLIGHTS, PAGE_COUNT };
+enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_TFR, PAGE_FLIGHTS, PAGE_FUEL, PAGE_COUNT };   // the order the button steps through
 inline const char* pageName(int p) {
-  static const char* n[] = {"Main", "Weather", "NOTAMs", "TFRs", "Fuel prices", "Recent flights"};
+  static const char* n[] = {"Main", "Weather", "NOTAMs", "TFRs", "Recent flights", "Fuel prices"};
   return p >= 0 && p < PAGE_COUNT ? n[p] : "";
 }
 
