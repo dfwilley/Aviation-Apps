@@ -22,6 +22,14 @@ int main() {
   { Config c; applyPreset(c, BOARD_PICO_W); c.buttonPin = 9; check("a pin the display uses is refused", buttonPinFor(c, BOARD_PICO_W) == -1); }
   { Config c; applyPreset(c, BOARD_PICO_W); c.buttonPin = 24; check("a Pico W pin that runs the Wi-Fi chip is refused", buttonPinFor(c, BOARD_PICO_W) == -1); }
   { Config c; c.buttonPin = -1; check("no button", buttonPinFor(c, BOARD_ESP32) == -1); }
+  { Config c; applyPreset(c, BOARD_PICO_W); check("Pico W: usual back pin is GP14", backPinFor(c, BOARD_PICO_W) == 14); }
+  { Config c; applyPreset(c, BOARD_ESP32); check("ESP32: no back pin unless one is chosen", backPinFor(c, BOARD_ESP32) == -1); }
+  { Config c; applyPreset(c, BOARD_PICO_W); c.backPin = 15; check("the back pin cannot be the button's pin", backPinFor(c, BOARD_PICO_W) == -1); }
+  { Config c; applyPreset(c, BOARD_PICO_W); c.backPin = 13; check("a display pin is refused as the back pin", backPinFor(c, BOARD_PICO_W) == -1); }
+  { Config c; c.backPin = 7; c.backMode = 1; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W); check("back pin settings survive saving and loading", d.backPin == 7 && d.backMode == 1); }
+  { Config d; configFromJson(d, "{\"backPin\":-9,\"backMode\":5}"); check("back pin and mode are kept in range", d.backPin == -2 && d.backMode == 0); }
+  check("stepping forwards goes round the end", stepPage(PAGE_TODO, 1) == PAGE_MAIN && stepPage(PAGE_MAIN, 1) == PAGE_WX && stepPage(PAGE_FUEL, 3) == PAGE_WX);
+  check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_TODO && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -8) == PAGE_TODO);
   { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
     check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }
   { Config d; configFromJson(d, "{\"pageMin\":500,\"buttonPin\":-9}"); check("page time and pin are kept in range", d.pageMin == 30 && d.buttonPin == -2); }
