@@ -12,7 +12,7 @@ Installed with Sideloadly only. Shows on the phone as "RV CAD". Bundle ID `com.d
 
 Built December 3, 2026. Not yet tried on the phone.
 
-**About the links.** The starter entries point to other people's pages, which can move or disappear. Every address in the catalog came from a web search on December 3, 2026, but the pages themselves could not be opened and read from the build session, so the descriptions are from the search summaries. Six entries open a search for the item's name instead of its exact page, because the exact address wasn't confirmed; the app says so on those entries. If a link is dead, use the Search tab.
+**About the links.** The starter entries point to other people's pages, which can move or disappear. Every address in the catalog came from a web search on December 3, 2026, but the pages themselves could not be opened and read from the build session, so the descriptions are from the search summaries. Five entries open a search for the item's name instead of its exact page, because the exact address wasn't confirmed; the app says so on those entries. If a link is dead, use the Search tab.
 
 **Before you print.** Printed and home-made parts are shop aids. Whether anything belongs on or in the airplane is the builder's decision. Check a model's dimensions against the plans before relying on it.
 
