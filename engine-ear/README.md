@@ -40,7 +40,11 @@ Runs are kept in a file on the phone (`engine-ear-runs.json` in the app's Docume
 
 ## Building
 
-XcodeGen from `project.yml`. `.github/workflows/engine-ear-build.yml` runs the tests on every branch that touches this folder, and on `main` it then publishes the unsigned `EngineEar.ipa` on the Releases page with the tag `engine-ear-build-N`. N is also the build number shown in Settings, under About.
+XcodeGen from `project.yml`. `.github/workflows/engine-ear-build.yml` runs the tests on every branch that touches this folder, and on `main` it then publishes the unsigned `EngineEar.ipa` to the fixed release `engine-ear-latest`, so the download link never changes:
+
+https://github.com/dfwilley/Aviation-Apps/releases/download/engine-ear-latest/EngineEar.ipa
+
+The release title carries the build number, which the app also shows in Settings, under About.
 
 ## Tests
 

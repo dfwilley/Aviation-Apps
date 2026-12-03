@@ -1,7 +1,7 @@
 name: Engine Ear - build iPhone app
 
 # Tests run on every branch so changes can be checked before they are merged.
-# The .ipa is published on the Releases page only from main.
+# The .ipa is published on the Releases page only from main, always at the same link.
 on:
   push:
     branches: ['**']
@@ -75,16 +75,32 @@ jobs:
           path: engine-ear/EngineEar.ipa
           retention-days: 90
 
-      - name: Publish the .ipa on the Releases page
+      # One fixed release, replaced by every build, so the download link never changes.
+      - name: Publish the .ipa at the fixed download link
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="engine-ear-build-${{ github.run_number }}"
-          gh release create "$TAG" EngineEar.ipa \
-            --repo "${{ github.repository }}" \
-            --title "Engine Ear build ${{ github.run_number }}" \
-            --notes "Download EngineEar.ipa below and install it with Sideloadly. The app shows this build number in Settings, under About. Built from commit ${GITHUB_SHA:0:7}."
+          set -euo pipefail
+          TAG="engine-ear-latest"
+          TITLE="Engine Ear for iPhone (newest, build ${{ github.run_number }})"
+          NOTES="Engine Ear build ${{ github.run_number }} from commit ${GITHUB_SHA::7}. The app shows this build number in Settings, under About.
+
+          Unsigned app file for Sideloadly. Sign in to Sideloadly with your paid Apple Developer Apple ID; the install lasts about a year.
+
+          This release is replaced by every new build, so the download link never changes:
+          https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/EngineEar.ipa"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" EngineEar.ipa --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest=false --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" EngineEar.ipa \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest=false
+          fi
 
       - name: Save logs if something failed
         if: failure()
