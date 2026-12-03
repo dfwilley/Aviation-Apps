@@ -24,6 +24,8 @@ The daily task adds fuel prices with `make_hangar_data.py --board ... --fuel fue
 
 **When the hangar network is off (firmware 1.6.1):** the board keeps showing its last screen and tries to rejoin the Wi-Fi every 30 seconds. As soon as the network is back it redraws the screen and fetches whatever it skipped (weather, the maintenance list, MyFlightbook), instead of waiting for the next scheduled update. While it has no network, the bottom line of the screen says so.
 
+**Printed frame:** `frame/hangar-board-frame.stl` is the 3D-printable frame (194 x 135 x 36.5 mm, in millimeters). The top wall has a round hole for the page push button: 19.5 mm across, which is 0.75 in plus a little printing clearance, centered left to right and 18 mm behind the front face. The bottom wall has the cable notch.
+
 ## Building from source
 Arduino IDE with the ESP32 core 3.0.x, partition scheme "Huge APP". Libraries: GxEPD2, Adafruit GFX, ArduinoJson 7, WiFiManager (tzapu). For the Pico W, use the Raspberry Pi Pico/RP2040 core by Earle Philhower, board "Raspberry Pi Pico W", flash size "2MB (Sketch: 1792KB, FS: 256KB)"; WiFiManager is not needed. The `hangar-board-build.yml` workflow compiles all three boards on GitHub whenever the firmware changes and, on a work branch, saves the new Pico W file into `firmware/`. Open `HangarBoard/HangarBoard.ino`. After editing anything in `HangarBoard/web/`, run `python3 tools/embed.py` to regenerate `web_assets.h`. `tests/test_pins.cpp` and `tests/test_mfb.cpp` check the pin choices and the MyFlightbook logic on an ordinary computer (the workflow runs both). The Access reader is mdb-reader (MIT license), bundled for browsers from `tools/mdb-entry.js` with esbuild.
 
