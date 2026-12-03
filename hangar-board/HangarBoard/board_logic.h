@@ -154,7 +154,7 @@ struct Config {
   std::string pageIds;           // airports for the extra pages (weather, NOTAMs, TFRs, fuel), e.g. "KTUS KRYN KAVQ"
   int buttonPin = -2;            // push button that steps through the extra pages: -2 the board's usual pin, -1 none
   int backPin = -2;              // second input for stepping backwards: -2 the board's usual pin (Pico W: GP14), -1 none
-  int backMode = 0;              // 0: a two-position switch on the back pin sets the direction the button steps (closed = backwards). 1: a second button, each press goes back one page
+  int backMode = 1;              // 1: each closing of the back pin goes back one page (a spring-return (ON)-OFF-(ON) switch, or a second button). 0: a two-position switch on the back pin sets the direction the button steps (closed = backwards)
   int pageMin = 5;               // minutes an extra page stays up before the main screen comes back
 };
 
@@ -240,7 +240,7 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (d["pageIds"].is<const char*>()) { c.pageIds = d["pageIds"].as<std::string>(); if (c.pageIds.size() > 60) c.pageIds.resize(60); }
   if (!d["buttonPin"].isNull()) c.buttonPin = std::max(-2, std::min(48, d["buttonPin"].as<int>()));
   if (!d["backPin"].isNull()) c.backPin = std::max(-2, std::min(48, d["backPin"].as<int>()));
-  if (!d["backMode"].isNull()) c.backMode = d["backMode"].as<int>() == 1 ? 1 : 0;
+  if (!d["backMode"].isNull()) c.backMode = d["backMode"].as<int>() == 0 ? 0 : 1;
   if (!d["pageMin"].isNull()) c.pageMin = std::max(1, std::min(30, d["pageMin"].as<int>()));
   if (d["items"].is<JsonArray>()) {
     c.items.clear();
