@@ -1,0 +1,25 @@
+name: Explain This Airplane - content check
+
+# Checks every handbook fact against its POH source text on every branch.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'explain-this-airplane/**'
+      - '.github/workflows/explain-this-airplane-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run tests
+        working-directory: explain-this-airplane
+        run: node test.js
