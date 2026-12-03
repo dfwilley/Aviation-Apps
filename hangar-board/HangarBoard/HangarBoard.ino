@@ -53,7 +53,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.8.1";
+static const char* FW_VERSION = "1.9.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -495,7 +495,7 @@ String errText(int code) { return code == -2 ? String("unexpected answer") : cod
 void fillPage(PageData& pd, time_t now, int off) {
   pd.ids = pageAirports(cfg);
   std::string idList = joinIds(pd.ids);
-  if (WiFi.status() != WL_CONNECTED && (pd.page == PAGE_WX || pd.page == PAGE_NOTAM || pd.page == PAGE_TFR)) { pd.error = "no Wi-Fi"; }
+  if (WiFi.status() != WL_CONNECTED && (pd.page == PAGE_WX || pd.page == PAGE_NOTAM || pd.page == PAGE_TODO)) { pd.error = "no Wi-Fi"; }
   if (pd.page == PAGE_WX) {
     std::string m, t; int code = 0;
     String base = "https://aviationweather.gov/api/data/";
@@ -510,15 +510,23 @@ void fillPage(PageData& pd, time_t now, int off) {
     }
     pd.notamFailed = failed;
     pd.notams = groupNotams(pd.ids, all, failed);
-  } else if (pd.page == PAGE_TFR) {
-    if (pd.error.empty()) {
+    if (WiFi.status() != WL_CONNECTED) pd.tfrError = "no Wi-Fi";   // TFRs share this page, with their own error so one source failing doesn't hide the other
+    else {
       std::string body; int code = 0;
       if (httpGet(String("https://aviationweather.gov/api/data/airport?ids=") + idList.c_str() + "&format=json", body, code)) pd.tfrStates = airportStates(body);
-      if (pd.tfrStates.empty()) pd.error = "couldn't look up which state the airports are in";
+      if (pd.tfrStates.empty()) pd.tfrError = "couldn't look up the airports' states";
       else {
         code = fetchInto("https://tfr.faa.gov/tfrapi/exportTfrList", "", [&](Stream& s) { return parseTfrs(s, pd.tfrStates, pd.tfrs); });
-        if (code != 200) pd.error = errText(code).c_str();
+        if (code != 200) pd.tfrError = errText(code).c_str();
       }
+    }
+  } else if (pd.page == PAGE_TODO) {
+    std::string link = todoUrlFor(cfg.feedUrl); String key = link.empty() ? String() : loadFeedKey();
+    pd.todoSetUp = !link.empty() && key.length() > 0;
+    if (pd.todoSetUp && pd.error.empty()) {
+      std::string body; int code = 0;
+      if (!httpGet(String(link.c_str()), body, code, key)) pd.error = errText(code).c_str();
+      else if (!parseTodo(body.c_str(), pd.todo, pd.todoOpen)) pd.error = "unexpected answer";
     }
   } else if (pd.page == PAGE_FUEL) {
     pd.fuel = feedFuel; pd.fuelDate = feedFuelDate;
