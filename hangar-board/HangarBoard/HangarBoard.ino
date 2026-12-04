@@ -53,7 +53,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.9.1";
+static const char* FW_VERSION = "1.10.1";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -72,8 +72,9 @@ bool wantUpdate = true, wantRestart = false, timeOk = false;
 bool missedUpdate = false, missedFeed = false, missedMfb = false;   // skipped for lack of Wi-Fi; done as soon as it returns
 std::string lastMetarRaw, lastTafRaw, lastUpdatedText;
 // Extra pages: the push button (or the phone) moves to the next one; the main screen returns after cfg.pageMin minutes.
-int curPage = PAGE_MAIN, btnPin = -1;
-volatile int pressCount = 0; volatile unsigned long lastPressMs = 0;
+// A second input steps backwards: a two-position switch that sets the button's direction, or a second button.
+int curPage = PAGE_MAIN, btnPin = -1, backPin = -1;
+volatile int pressCount = 0, backCount = 0, webSteps = 0; volatile unsigned long lastPressMs = 0, lastBackMs = 0;
 unsigned long pageShownAt = 0;
 std::vector<FuelPrice> feedFuel; std::string feedFuelDate;      // from the daily data file
 std::vector<FlightRow> mfbRecent;                               // from the same MyFlightbook answer that gives the Hobbs time
@@ -468,13 +469,30 @@ void HB_ISR onButton() {
   if (t - lastPressMs > 300) pressCount = pressCount + 1;     // ignore contact bounce
   lastPressMs = t;
 }
+void HB_ISR onBack() {
+  unsigned long t = millis();
+  if (t - lastBackMs > 300) backCount = backCount + 1;
+  lastBackMs = t;
+}
 void setupButton() {
   btnPin = buttonPinFor(cfg, HB_BOARD);
-  if (btnPin < 0) return;
-  pinMode(btnPin, INPUT_PULLUP);                               // button between the pin and ground
-  attachInterrupt(digitalPinToInterrupt(btnPin), onButton, FALLING);
+  if (btnPin >= 0) {
+    pinMode(btnPin, INPUT_PULLUP);                             // button between the pin and ground
+    attachInterrupt(digitalPinToInterrupt(btnPin), onButton, FALLING);
+  }
+  backPin = backPinFor(cfg, HB_BOARD);
+  if (backPin >= 0) {
+    pinMode(backPin, INPUT_PULLUP);                            // switch or second button between the pin and ground
+    if (cfg.backMode == 1) attachInterrupt(digitalPinToInterrupt(backPin), onBack, FALLING);
+  }
 }
-int takePresses() { noInterrupts(); int n = pressCount; pressCount = 0; interrupts(); return n; }
+bool stepsWaiting() { return pressCount || backCount || webSteps; }
+// How many pages to move: button presses go the way the switch points, the second button and the phone's Previous go back.
+int takeSteps() {
+  noInterrupts(); int n = pressCount, b = backCount, w = webSteps; pressCount = 0; backCount = 0; webSteps = 0; interrupts();
+  bool reversed = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
+  return (reversed ? -n : n) - b + w;
+}
 
 // Read a web answer straight into a parser, so a long list never has to sit in memory whole.
 template <typename F>
@@ -550,13 +568,15 @@ void goToPage(int page) {
   fillPage(pd, now, off);
   char t[48]; struct tm lt; localtime_r(&now, &lt); strftime(t, sizeof t, "%a %b %d %H%M %Z", &lt); pd.updated = timeOk ? t : "";
   time_t back = now + cfg.pageMin * 60; struct tm bt; localtime_r(&back, &bt); char bb[8]; strftime(bb, sizeof bb, "%H%M", &bt);
-  int next = (page + 1) % PAGE_COUNT;
-  char f[160]; snprintf(f, sizeof f, "Page %d of %d. Press for %s. Main screen returns at %s.", page, PAGE_COUNT - 1, next == PAGE_MAIN ? "the main screen" : pageName(next), timeOk ? bb : "--");
+  int next = stepPage(page, 1), prev = stepPage(page, -1);
+  char f[160];
+  if (backPin >= 0) snprintf(f, sizeof f, "Page %d of %d. Forward: %s. Back: %s. Main screen at %s.", page, PAGE_COUNT - 1, pageName(next), pageName(prev), timeOk ? bb : "--");
+  else snprintf(f, sizeof f, "Page %d of %d. Press for %s. Main screen returns at %s.", page, PAGE_COUNT - 1, next == PAGE_MAIN ? "the main screen" : pageName(next), timeOk ? bb : "--");
   pd.footer = f;
 #if HB_PICO
   digitalWrite(LED_BUILTIN, LOW);
 #endif
-  if (pressCount) return;                                      // pressed again while reading: skip ahead without drawing this one
+  if (stepsWaiting()) return;                                  // pressed again while reading: skip ahead without drawing this one
   pageShownAt = millis();
   showPageData(pd);
 }
@@ -576,12 +596,12 @@ void setupServer() {
     sendJson(s);
   });
   server.on("/api/config", HTTP_POST, []() {
-    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin;
+    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin, oldBack = cfg.backPin, oldBackMode = cfg.backMode;
     std::string oldTz = cfg.tz;
     if (!configFromJson(cfg, std::string(server.arg("plain").c_str()), HB_BOARD)) { sendJson("{\"ok\":false}", 400); return; }
     saveConfig();
     int np[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi};
-    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin;
+    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin || oldBack != cfg.backPin || oldBackMode != cfg.backMode;
     if (oldTz != cfg.tz) { setenv("TZ", cfg.tz.c_str(), 1); tzset(); }
     sendJson(restart ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true,\"restart\":false}");
     if (restart) wantRestart = true; else wantUpdate = true;
@@ -598,11 +618,12 @@ void setupServer() {
     wantFeed = true; sendJson("{\"ok\":true}");
   });
   server.on("/api/refresh", HTTP_POST, []() { wantUpdate = true; sendJson("{\"ok\":true}"); });
-  server.on("/api/page", HTTP_POST, []() { pressCount = pressCount + 1; sendJson("{\"ok\":true}"); });   // same as pressing the button
+  server.on("/api/page", HTTP_POST, []() { if (server.arg("dir") == "back") webSteps = webSteps - 1; else webSteps = webSteps + 1; sendJson("{\"ok\":true}"); });   // same as pressing the button
   server.on("/api/status", HTTP_GET, []() {
     JsonDocument d; d["updated"] = lastUpdatedText; d["wxError"] = data.wxError; d["metar"] = lastMetarRaw; d["taf"] = lastTafRaw;
     d["ip"] = WiFi.localIP().toString().c_str(); d["version"] = FW_VERSION; d["board"] = HB_BOARD_NAME;
-    d["page"] = pageName(curPage); d["buttonPin"] = btnPin;
+    d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin;
+    d["backNow"] = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/wifi-reset", HTTP_POST, []() {
@@ -791,7 +812,7 @@ void loop() {
   if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();
   if (wantUpdate || millis() - lastUpdate > (unsigned long)cfg.refreshMin * 60000UL) doUpdate();
-  if (pressCount) { int n = takePresses(); goToPage((curPage + n) % PAGE_COUNT); }
+  if (stepsWaiting()) { int n = takeSteps(); if (n % PAGE_COUNT) goToPage(stepPage(curPage, n)); }
   else if (curPage != PAGE_MAIN && millis() - pageShownAt > (unsigned long)cfg.pageMin * 60000UL) goToPage(PAGE_MAIN);
   delay(5);
 }

@@ -29,15 +29,28 @@ inline std::string joinIds(const std::vector<std::string>& ids, const char* sep 
   std::string s; for (size_t i = 0; i < ids.size(); i++) { if (i) s += sep; s += ids[i]; } return s;
 }
 // The button's pin: the owner's choice, or the usual one for the board. Never a pin the display uses.
-inline int buttonPinFor(const Config& c, int board) {
-  int p = c.buttonPin;
-  if (p == -2) p = board == BOARD_PICO_W ? 15 : 0;          // Pico W: GP15 (free on the Waveshare module). ESP32: the BOOT button
+inline int freeInputPin(const Config& c, int board, int p) {
   if (p < 0) return -1;
   int used[6] = {c.cs, c.dc, c.rst, c.busy, c.sck, c.mosi};
   for (int u : used) if (u == p) return -1;
   if (board == BOARD_PICO_W && (p > 28 || (p >= 23 && p <= 25) || p == picoSpareRx(c))) return -1;
   return p;
 }
+inline int buttonPinFor(const Config& c, int board) {
+  int p = c.buttonPin;
+  if (p == -2) p = board == BOARD_PICO_W ? 15 : 0;          // Pico W: GP15 (free on the Waveshare module). ESP32: the BOOT button
+  return freeInputPin(c, board, p);
+}
+// The second input, for stepping backwards: a two-position switch that sets the direction, or a second button.
+// Pico W: GP14, the pin beside the button's. ESP32: none unless the owner picks one. Never the button's own pin.
+inline int backPinFor(const Config& c, int board) {
+  int p = c.backPin;
+  if (p == -2) p = board == BOARD_PICO_W ? 14 : -1;
+  p = freeInputPin(c, board, p);
+  return p >= 0 && p == buttonPinFor(c, board) ? -1 : p;
+}
+// The page that is `steps` away, forwards (positive) or backwards (negative), going round the end.
+inline int stepPage(int cur, int steps) { return ((cur + steps) % PAGE_COUNT + PAGE_COUNT) % PAGE_COUNT; }
 
 /* ---------------- weather for several airports ---------------- */
 struct WxStation {
