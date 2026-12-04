@@ -1,0 +1,25 @@
+name: Engine Trend Monitor - tests
+
+# Runs the reader, cruise finder and watch list checks on every branch.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'engine-trends/**'
+      - '.github/workflows/engine-trends-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run tests
+        working-directory: engine-trends
+        run: node test.js
