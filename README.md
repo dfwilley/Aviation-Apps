@@ -14,6 +14,7 @@ N721NE and flying-related apps, kept together in one place. Each app lives in it
 | N721NE To Do List | `N721NE-To-Do-List/` | Web app | https://dfwilley.github.io/Aviation-Apps/N721NE-To-Do-List/ |
 | Explain This Airplane | `explain-this-airplane/` | Web app | https://dfwilley.github.io/Aviation-Apps/explain-this-airplane/ |
 | KTUS Greenie Board | `greenie-board/` | Web app, plus an iPhone app (`greenie-board/ios/`) for Sideloadly | https://dfwilley.github.io/Aviation-Apps/greenie-board/ · [iPhone .ipa](https://github.com/dfwilley/Aviation-Apps/releases/download/greenie-board-latest/GreenieBoard.ipa) |
+| Engine Trend Monitor | `engine-trends/` | Web app | https://dfwilley.github.io/Aviation-Apps/engine-trends/ |
 | Hangar Board | `hangar-board/` | ESP32 e-paper board | Installer page: https://dfwilley.github.io/Aviation-Apps/hangar-board/ |
 
 ## Builds
