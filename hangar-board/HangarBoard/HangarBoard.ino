@@ -27,6 +27,7 @@
 #include <LEAmDNS.h>
 #include <DNSServer.h>
 #include <LittleFS.h>
+#include <Updater.h>
 #else
 #include <WiFiManager.h>
 #include <ESPmDNS.h>
@@ -53,7 +54,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.11.0";
+static const char* FW_VERSION = "1.12.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -89,8 +90,37 @@ void writeFile(const char* path, const String& s) {
   File f = LittleFS.open(path, "w"); if (!f) return;
   f.print(s); f.close();
 }
+// Up to 1.11 the Pico kept 256 KB at the end of its memory for saved settings. 1.12 keeps 1 MB there, so a new
+// version downloaded over Wi-Fi has somewhere to wait. The bigger space starts earlier in the memory and comes up
+// empty the first time, but the old one is still sitting at the end: read the saved files out of it once.
+extern uint8_t _FS_start; extern uint8_t _FS_end;
+void bringOldSettings() {
+  const uint32_t oldSize = 262144;
+  if (LittleFS.exists("/cfg.json") || LittleFS.exists("/wifi.json")) return;
+  if ((uint32_t)(&_FS_end - &_FS_start) <= oldSize) return;
+  struct Kept { String name; std::vector<uint8_t> bytes; }; std::vector<Kept> kept;
+  {
+    FS old = FS(FSImplPtr(new littlefs_impl::LittleFSImpl(&_FS_end - oldSize, oldSize, 256, 4096, 4)));
+    LittleFSConfig c; c.setAutoFormat(false); old.setConfig(c);          // never wipe it: if it can't be read, leave it alone
+    if (!old.begin()) return;
+    Dir d = old.openDir("/");
+    while (d.next() && kept.size() < 8) {
+      if (!d.isFile() || d.fileSize() > 32768) continue;
+      File f = d.openFile("r"); if (!f) continue;
+      Kept k; k.name = d.fileName(); k.bytes.resize(f.size());
+      size_t got = f.read(k.bytes.data(), k.bytes.size()); f.close();
+      if (got == k.bytes.size()) kept.push_back(k);
+    }
+    old.end();
+  }
+  for (auto& k : kept) {                                          // written only after the old space is closed
+    File f = LittleFS.open(k.name.startsWith("/") ? k.name : String("/") + k.name, "w"); if (!f) continue;
+    f.write(k.bytes.data(), k.bytes.size()); f.close();
+  }
+}
 void loadConfig() {
   LittleFS.begin();
+  bringOldSettings();
   applyPreset(cfg, HB_BOARD);
   String s = readFile("/cfg.json");
   if (s.length()) configFromJson(cfg, std::string(s.c_str()), HB_BOARD);
@@ -513,6 +543,56 @@ int fetchInto(const String& url, const String& postBody, F&& parse) {
 }
 String errText(int code) { return code == -2 ? String("unexpected answer") : code < 0 ? String("no connection") : String("error ") + code; }
 
+/* ---------- new versions over Wi-Fi (Pico W) ---------- */
+// The build on GitHub leaves the newest Pico W firmware, gzipped, and a small note of its version and size on the
+// project's web pages. The board downloads the file into its storage; the Pico's start-up code installs it at the
+// next restart. If anything goes wrong the old version keeps running, and loading a .uf2 by USB always still works.
+bool wantOtaCheck = false, wantOta = false; String otaNote; std::string otaLatest; long otaSize = 0;
+#if HB_PICO
+static const char* OTA_BASE = "https://dfwilley.github.io/Aviation-Apps/hangar-board/firmware/";
+bool otaCheck() {
+  wantOtaCheck = false; otaLatest.clear(); otaSize = 0;
+  if (WiFi.status() != WL_CONNECTED) { otaNote = "No Wi-Fi connection."; return false; }
+  std::string body; int code = 0;
+  if (!httpGet(String(OTA_BASE) + "picow-version.json", body, code)) { otaNote = String("Couldn't check for a new version (") + errText(code) + ")."; return false; }
+  JsonDocument d;
+  if (deserializeJson(d, body) || !d["version"].is<const char*>() || (d["size"] | 0L) < 100000L) { otaNote = "Couldn't check for a new version (unexpected answer)."; return false; }
+  otaLatest = d["version"].as<std::string>(); otaSize = d["size"] | 0L;
+  otaNote = otaLatest == FW_VERSION ? String("This board has the newest version.") : String("Version ") + otaLatest.c_str() + " is available.";
+  return true;
+}
+void otaRun() {
+  wantOta = false;
+  if (!otaCheck()) return;
+  String ver = otaLatest.c_str();
+  WiFiClientSecure client; client.setInsecure();               // certificate not pinned, the same as the board's other downloads
+  HTTPClient http; http.setTimeout(20000); http.setUserAgent("HangarBoard/1.12 (e-paper status board)");
+  http.useHTTP10(true);
+  if (!http.begin(client, String(OTA_BASE) + "hangarboard-picow.bin.gz")) { otaNote = "Download failed (no connection)."; return; }
+  int code = http.GET(); long len = http.getSize();
+  if (code != 200) { http.end(); otaNote = String("Download failed (") + errText(code) + ")."; return; }
+  if (len != otaSize) { http.end(); otaNote = "Download failed (the file isn't the size it should be). Try again in a few minutes."; return; }
+  if (!Update.begin((size_t)len)) { http.end(); otaNote = String("Not enough room to hold the new version (code ") + (int)Update.getError() + ")."; return; }
+  Stream& in = http.getStream(); static uint8_t buf[1024]; long got = 0; unsigned long quiet = millis(); bool bad = false;
+  while (got < len && millis() - quiet < 20000) {
+    int n = in.available();
+    if (n <= 0) { delay(2); continue; }
+    n = in.readBytes(buf, std::min<long>(std::min<int>(n, sizeof buf), len - got));
+    if (n <= 0) continue;
+    if (Update.write(buf, n) != (size_t)n) { bad = true; break; }
+    got += n; quiet = millis();
+  }
+  http.end();
+  if (bad || got != len) { Update.end(); otaNote = bad ? String("Couldn't save the new version (code ") + (int)Update.getError() + ")." : String("The download stopped part way. Try again."); return; }
+  if (!Update.end()) { otaNote = String("The new version didn't pass its check (code ") + (int)Update.getError() + ")."; return; }
+  otaNote = String("Version ") + ver + " is downloaded. The board is restarting to install it; that takes about a minute.";
+  wantRestart = true;
+}
+#else
+bool otaCheck() { wantOtaCheck = false; otaNote = "Updating over Wi-Fi is for the Pico W only."; return false; }
+void otaRun() { wantOta = false; otaCheck(); }
+#endif
+
 void fillPage(PageData& pd, time_t now, int off) {
   pd.ids = pageAirports(cfg);
   std::string idList = joinIds(pd.ids);
@@ -631,6 +711,12 @@ void setupServer() {
     d["backNow"] = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
     std::string s; serializeJson(d, s); sendJson(s);
   });
+  server.on("/api/update", HTTP_GET, []() {                    // new versions over Wi-Fi
+    JsonDocument d; d["can"] = (bool)HB_PICO; d["current"] = FW_VERSION; d["latest"] = otaLatest; d["note"] = otaNote; d["busy"] = wantOtaCheck || wantOta;
+    std::string s; serializeJson(d, s); sendJson(s);
+  });
+  server.on("/api/update/check", HTTP_POST, []() { otaNote = "Checking..."; wantOtaCheck = true; sendJson("{\"ok\":true}"); });
+  server.on("/api/update/start", HTTP_POST, []() { otaNote = "Downloading the new version. This takes a minute or two."; wantOta = true; sendJson("{\"ok\":true}"); });
   server.on("/api/wifi-reset", HTTP_POST, []() {
     sendJson("{\"ok\":true}"); delay(300);
 #if HB_PICO
@@ -813,6 +899,8 @@ void loop() {
     wantUpdate = true;
     missedUpdate = missedFeed = missedMfb = false;
   }
+  if (wantOtaCheck) otaCheck();
+  if (wantOta) otaRun();
   if (mfbCode.length()) mfbExchange();
   if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();

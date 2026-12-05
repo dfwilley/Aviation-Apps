@@ -58,7 +58,7 @@ jobs:
           /tmp/test_pages
 
       - name: Compile for Raspberry Pi Pico W
-        run: arduino-cli compile --fqbn rp2040:rp2040:rpipicow:flash=2097152_262144 --output-dir out/picow hangar-board/HangarBoard
+        run: arduino-cli compile --fqbn rp2040:rp2040:rpipicow:flash=2097152_1048576 --output-dir out/picow hangar-board/HangarBoard
 
       - name: Compile for ESP32
         run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir out/esp32 hangar-board/HangarBoard
@@ -79,9 +79,15 @@ jobs:
         if: github.ref != 'refs/heads/main'
         run: |
           cp out/picow/HangarBoard.ino.uf2 hangar-board/firmware/hangarboard-picow.uf2
+          # The same firmware, gzipped, for the board to download over Wi-Fi, with a note of its version and size
+          gzip -9 -n -c out/picow/HangarBoard.ino.bin > hangar-board/firmware/hangarboard-picow.bin.gz
+          VERSION=$(sed -n 's/^static const char\* FW_VERSION = "\(.*\)";.*/\1/p' hangar-board/HangarBoard/HangarBoard.ino)
+          test -n "$VERSION"
+          printf '{"version":"%s","size":%s}\n' "$VERSION" "$(stat -c %s hangar-board/firmware/hangarboard-picow.bin.gz)" > hangar-board/firmware/picow-version.json
+          ls -l out/picow hangar-board/firmware
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add hangar-board/firmware/hangarboard-picow.uf2
+          git add hangar-board/firmware/hangarboard-picow.uf2 hangar-board/firmware/hangarboard-picow.bin.gz hangar-board/firmware/picow-version.json
           git diff --cached --quiet || git commit -m "Hangar Board: Pico W firmware file built from ${GITHUB_SHA::7}"
           # Another commit may have landed on the branch while this was compiling
           git pull --rebase origin "${GITHUB_REF_NAME}"
