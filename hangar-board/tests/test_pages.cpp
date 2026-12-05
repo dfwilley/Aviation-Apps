@@ -116,14 +116,14 @@ int main() {
     std::vector<WifiNet> n = one;
     check("a new network goes to the top of the list", addWifi(n, "Home", "pw") && n.size() == 2 && n[0].ssid == "Home" && n[1].ssid == "Hangar");
     check("typing a saved name again replaces its password", addWifi(n, "Hangar", "new") && n.size() == 2 && n[0].ssid == "Hangar" && n[0].pass == "new");
-    addWifi(n, "Phone", ""); addWifi(n, "FBO", "x"); addWifi(n, "Fifth", "y");
-    check("four networks at most; the oldest drops off", n.size() == 4 && n[0].ssid == "Fifth" && n[3].ssid == "Hangar");
-    check("a blank or overlong name is refused", !addWifi(n, "", "x") && !addWifi(n, std::string(33, 'a'), "x") && n.size() == 4);
+    addWifi(n, "Phone", ""); addWifi(n, "FBO", "x"); addWifi(n, "Fifth", "y"); addWifi(n, "Sixth", "z");
+    check("five networks at most; the oldest drops off", n.size() == 5 && n[0].ssid == "Sixth" && n[4].ssid == "Hangar");
+    check("a blank or overlong name is refused", !addWifi(n, "", "x") && !addWifi(n, std::string(33, 'a'), "x") && n.size() == 5);
     auto back = parseWifi(wifiToJson(n));
-    check("the list survives being saved and read back", back.size() == 4 && back[1].ssid == "FBO" && back[1].pass == "x" && back[2].pass.empty());
-    check("joins the first saved network in sight", pickWifi(n, {"Neighbor", "Hangar", "FBO"}) == 1 && pickWifi(n, {"Neighbor"}) == -1);
+    check("the list survives being saved and read back", back.size() == 5 && back[2].ssid == "FBO" && back[2].pass == "x" && back[3].pass.empty());
+    check("joins the first saved network in sight", pickWifi(n, {"Neighbor", "Hangar", "FBO"}) == 2 && pickWifi(n, {"Neighbor"}) == -1);
     std::vector<WifiNet> last = one;
-    check("forgets one network but never the last", forgetWifi(n, "FBO") && n.size() == 3 && !forgetWifi(n, "Nope") && !forgetWifi(last, "Hangar") && last.size() == 1);
+    check("forgets one network but never the last", forgetWifi(n, "FBO") && n.size() == 4 && !forgetWifi(n, "Nope") && !forgetWifi(last, "Hangar") && last.size() == 1);
     check("a damaged file gives an empty list", parseWifi("oops").empty() && parseWifi("{\"nets\":[{\"pass\":\"x\"}]}").empty());
   }
 
