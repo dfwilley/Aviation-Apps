@@ -451,7 +451,7 @@ inline bool parseTodo(In&& in, std::vector<TodoItem>& out, int& openCount) {
 
 /* ---------------- saved Wi-Fi networks (Pico W) ---------------- */
 struct WifiNet { std::string ssid, pass; };
-const size_t kMaxWifi = 4;
+const size_t kMaxWifi = 5;
 // The saved file: {"nets":[{"ssid":..,"pass":..},..]}. Before 1.13 it held one network as {"ssid":..,"pass":..}.
 inline std::vector<WifiNet> parseWifi(const std::string& json) {
   std::vector<WifiNet> out; JsonDocument d; if (deserializeJson(d, json)) return out;
@@ -470,7 +470,7 @@ inline std::string wifiToJson(const std::vector<WifiNet>& nets) {
   for (auto& n : nets) { JsonObject o = a.add<JsonObject>(); o["ssid"] = n.ssid; o["pass"] = n.pass; }
   std::string s; serializeJson(d, s); return s;
 }
-// A network typed in goes to the top of the list; the same name again replaces its password. The oldest drops off past four.
+// A network typed in goes to the top of the list; the same name again replaces its password. The oldest drops off past five.
 inline bool addWifi(std::vector<WifiNet>& nets, const std::string& ssid, const std::string& pass) {
   if (ssid.empty() || ssid.size() > 32 || pass.size() > 64) return false;
   for (size_t i = 0; i < nets.size(); i++) if (nets[i].ssid == ssid) { nets.erase(nets.begin() + i); break; }

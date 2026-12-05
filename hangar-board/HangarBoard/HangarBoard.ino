@@ -54,14 +54,14 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.13.0";
+static const char* FW_VERSION = "1.13.1";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
 BoardData data;
 WebServer server(80);
 #if HB_PICO
-std::vector<WifiNet> wifiNets;  // up to four networks, saved in the Pico's own flash storage; it joins whichever is in range
+std::vector<WifiNet> wifiNets;  // up to five networks, saved in the Pico's own flash storage; it joins whichever is in range
 unsigned wifiTurn = 0;
 #else
 Preferences prefs;
@@ -848,7 +848,7 @@ void wifiSetupPortal(unsigned long timeoutMs) {
     "<form method=post action=/save><label>Network</label><select name=pick><option value=''>(type the name below)</option>") + options +
     "</select><label>Or type the network name</label><input name=ssid autocapitalize=none autocorrect=off>"
     "<label>Password</label><input name=pass type=password><button>Save and connect</button></form>"
-    "<p>The password stays on the board and is never sent anywhere else.</p>" + (wifiNets.empty() ? String("") : String("<p>Already saved: ") + savedNames + ". The board keeps up to four networks and joins whichever is in range.</p>") + "</body></html>";
+    "<p>The password stays on the board and is never sent anywhere else.</p>" + (wifiNets.empty() ? String("") : String("<p>Already saved: ") + savedNames + ". The board keeps up to five networks and joins whichever is in range.</p>") + "</body></html>";
   portal.on("/", HTTP_GET, [&]() { portal.send(200, "text/html", page); });
   portal.on("/save", HTTP_POST, [&]() {
     String id = portal.arg("ssid"); id.trim(); if (!id.length()) id = portal.arg("pick");
