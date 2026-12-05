@@ -80,6 +80,35 @@ int main() {
     std::vector<TfrItem> t; bool ok = parseTfrs(j.c_str(), st, t);
     check("only TFRs in those states", ok && t.size() == 1 && t[0].id == "6/0167" && tfrTypeText(t[0].type) == "VIP movement");
     std::vector<TfrItem> t2; check("an error page is not a TFR list", !parseTfrs("{\"message\":\"down\"}", st, t2)); }
+  { // SIGMETs and AIRMETs near the listed airports
+    std::string ap = "[{\"icaoId\":\"KRYN\",\"faaId\":\"RYN\",\"state\":\"AZ\",\"lat\":32.1422,\"lon\":-111.1746},{\"icaoId\":\"KTUS\",\"faaId\":\"TUS\",\"state\":\"AZ\",\"lat\":32.1171,\"lon\":-110.9415}]";
+    auto pts = airportPoints(ap, {"KTUS", "KRYN"});
+    check("airport positions, in the order typed", pts.size() == 2 && pts[0].id == "KTUS" && fabs(pts[0].lon + 110.9415) < 1e-4 && pts[1].id == "KRYN");
+    long now = isoEpoch("2026-12-05T20:00:00.000Z"); int off = -420;
+    check("reads the weather server's time", now == 1796500800L && clockText(now, off) == "1300");
+    std::string g = "[{\"tag\":\"1W\",\"forecastHour\":6,\"validTime\":\"2026-12-05T21:00:00.000Z\",\"hazard\":\"TURB-LO\",\"geometryType\":\"AREA\",\"severity\":\"MOD\",\"due_to\":\"TURB\",\"top\":\"160\",\"base\":\"SFC\","
+                    "\"coords\":[{\"lat\":\"34.00\",\"lon\":\"-113.00\"},{\"lat\":\"34.00\",\"lon\":\"-109.00\"},{\"lat\":\"31.00\",\"lon\":\"-109.00\"},{\"lat\":\"31.00\",\"lon\":\"-113.00\"}]},"
+                    "{\"validTime\":\"2026-12-05T21:00:00.000Z\",\"hazard\":\"ICE\",\"geometryType\":\"AREA\",\"severity\":\"MOD\",\"top\":\"200\",\"base\":\"FZL\","
+                    "\"coords\":[{\"lat\":\"49.08\",\"lon\":\"-95.82\"},{\"lat\":\"47.92\",\"lon\":\"-93.37\"},{\"lat\":\"45.85\",\"lon\":\"-90.29\"}]},"
+                    "{\"validTime\":\"2026-12-05T21:00:00.000Z\",\"hazard\":\"TURB-HI\",\"geometryType\":\"AREA\",\"severity\":\"MOD\",\"top\":\"410\",\"base\":\"200\","
+                    "\"coords\":[{\"lat\":\"34.00\",\"lon\":\"-113.00\"},{\"lat\":\"34.00\",\"lon\":\"-109.00\"},{\"lat\":\"31.00\",\"lon\":\"-109.00\"},{\"lat\":\"31.00\",\"lon\":\"-113.00\"}]},"
+                    "{\"validTime\":\"2026-12-05T21:00:00.000Z\",\"hazard\":\"FZLVL\",\"geometryType\":\"LINE\",\"level\":\"080\","
+                    "\"coords\":[{\"lat\":\"34.00\",\"lon\":\"-113.00\"},{\"lat\":\"34.00\",\"lon\":\"-109.00\"},{\"lat\":\"31.00\",\"lon\":\"-109.00\"}]},"
+                    "{\"validTime\":\"2026-12-05T21:00:00.000Z\",\"hazard\":\"MT_OBSC\",\"geometryType\":\"AREA\",\"severity\":null,\"due_to\":\"MTNS OBSC BY CLDS PCPN BR\",\"top\":null,\"base\":null,"
+                    "\"coords\":[{\"lat\":\"35.00\",\"lon\":\"-112.00\"},{\"lat\":\"35.00\",\"lon\":\"-110.00\"},{\"lat\":\"33.00\",\"lon\":\"-110.00\"},{\"lat\":\"33.00\",\"lon\":\"-112.00\"}]}]";
+    std::vector<HazardItem> hz; bool ok = parseGairmets(g, pts, now, off, hz);
+    check("AIRMET over both airports, low altitude only", ok && hz.size() == 2 && hz[0].what == "Moderate turbulence" && hz[0].levels == "surface to 16,000 ft" && hz[0].where == "over KTUS, KRYN" && hz[0].when == "for 1400");
+    check("AIRMET that only comes close gives the distance", hz.size() == 2 && hz[1].what == "Mountain obscuration" && hz[1].where == "51 nm from KRYN" && hz[1].levels == "MTNS OBSC BY CLDS PCPN BR");
+    std::string sg = "[{\"icaoId\":\"KKCI\",\"validTimeFrom\":1796497200,\"validTimeTo\":1796504400,\"airSigmetType\":\"SIGMET\",\"hazard\":\"CONVECTIVE\",\"altitudeHi1\":45000,\"altitudeLow1\":null,\"severity\":5,"
+                     "\"coords\":[{\"lon\":-112.0,\"lat\":33.0},{\"lon\":-110.0,\"lat\":33.0},{\"lon\":-110.0,\"lat\":31.5},{\"lon\":-112.0,\"lat\":31.5}]},"
+                     "{\"validTimeFrom\":1796490000,\"validTimeTo\":1796497200,\"hazard\":\"CONVECTIVE\",\"altitudeHi1\":40000,"
+                     "\"coords\":[{\"lon\":-112.0,\"lat\":33.0},{\"lon\":-110.0,\"lat\":33.0},{\"lon\":-110.0,\"lat\":31.5},{\"lon\":-112.0,\"lat\":31.5}]},"
+                     "{\"validTimeFrom\":1796497200,\"validTimeTo\":1796504400,\"hazard\":\"TURB\",\"altitudeHi1\":18000,\"altitudeLow1\":8000,"
+                     "\"coords\":[{\"lon\":-84.8,\"lat\":29.634},{\"lon\":-83.589,\"lat\":29.128},{\"lon\":-84.236,\"lat\":27.39}]}]";
+    ok = parseSigmets(sg, pts, now, off, hz);
+    check("current SIGMET over the airports comes first; ended and far-away ones are left out", ok && hz.size() == 3 && hz[0].sigmet && hz[0].what == "Thunderstorms" && hz[0].levels == "tops to FL450" && hz[0].when == "until 1400" && !hz[1].sigmet);
+    std::vector<HazardItem> none; check("an answer that isn't a list is an error", !parseSigmets(std::string("{\"error\":1}"), pts, now, off, none) && !parseGairmets(std::string("oops"), pts, now, off, none));
+  }
 
   // fuel prices in the daily file
   { Feed f; bool ok = parseFeed("{\"schema\":1,\"generatedAt\":\"2026-12-02T11:42:00Z\",\"items\":[],\"fuelCheckedAt\":\"2026-12-02T11:45:00Z\",\"fuel\":["
@@ -111,7 +140,7 @@ int main() {
     check("item kinds are named in plain words", todoTypeText("flight") == "Flight test" && todoTypeText("records") == "Records");
     std::vector<TodoItem> t2; int o2 = 0;
     check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", t2, o2) && !parseTodo("{\"schema\":1}", t2, o2)); }
-  check("the button order: weather, NOTAMs and TFRs together, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "NOTAMs and TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
+  check("the button order: weather, TFRs, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
