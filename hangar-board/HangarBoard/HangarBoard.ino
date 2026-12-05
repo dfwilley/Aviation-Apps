@@ -5,7 +5,7 @@
   airport, plus aircraft maintenance and pilot currency due items. Due items can be
   loaded from the Access maintenance database on the settings page (read-only).
   The Hobbs time can follow the owner's MyFlightbook logbook (read-only, optional).
-  A push button steps through extra pages: weather, TFRs and fuel prices for airports the owner
+  A push button steps through extra pages: weather, TFRs with SIGMETs and AIRMETs, and fuel prices for airports the owner
   lists, and recent flights from MyFlightbook. After a few minutes the main screen comes back by itself.
 
   Weather: aviationweather.gov (NWS Aviation Weather Center data API).
@@ -526,12 +526,21 @@ void fillPage(PageData& pd, time_t now, int off) {
     // TFRs only since 1.11: the FAA NOTAM Search refuses requests from a device (error 403), so NOTAMs were taken off.
     if (WiFi.status() != WL_CONNECTED) pd.tfrError = "no Wi-Fi";   // TFRs share this page, with their own error so one source failing doesn't hide the other
     else {
-      std::string body; int code = 0;
-      if (httpGet(String("https://aviationweather.gov/api/data/airport?ids=") + idList.c_str() + "&format=json", body, code)) pd.tfrStates = airportStates(body);
+      std::string body; int code = 0; std::vector<GeoPt> pts;
+      if (httpGet(String("https://aviationweather.gov/api/data/airport?ids=") + idList.c_str() + "&format=json", body, code)) { pd.tfrStates = airportStates(body); pts = airportPoints(body, pd.ids); }
+      body.clear(); body.shrink_to_fit();
       if (pd.tfrStates.empty()) pd.tfrError = "couldn't look up the airports' states";
       else {
         code = fetchInto("https://tfr.faa.gov/tfrapi/exportTfrList", "", [&](Stream& s) { return parseTfrs(s, pd.tfrStates, pd.tfrs); });
         if (code != 200) pd.tfrError = errText(code).c_str();
+      }
+      // SIGMETs and G-AIRMETs over or near the same airports. 204 is the weather server's way of saying "none right now".
+      if (pts.empty()) pd.hazError = "couldn't look up where the airports are";
+      else {
+        code = fetchInto("https://aviationweather.gov/api/data/gairmet?format=json", "", [&](Stream& s) { return parseGairmets(s, pts, (long)now, off, pd.hazards); });
+        if (code != 200 && code != 204) pd.hazError = errText(code).c_str();
+        code = fetchInto("https://aviationweather.gov/api/data/airsigmet?format=json", "", [&](Stream& s) { return parseSigmets(s, pts, (long)now, off, pd.hazards); });
+        if (code != 200 && code != 204) pd.hazError = errText(code).c_str();
       }
     }
   } else if (pd.page == PAGE_TODO) {

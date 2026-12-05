@@ -247,6 +247,145 @@ inline std::string tfrTypeText(const std::string& t) {
   return t.empty() ? std::string("TFR") : t;
 }
 
+/* ---------------- SIGMETs and G-AIRMETs (aviationweather.gov) ---------------- */
+struct GeoPt { std::string id; double lat = 0, lon = 0; };
+struct HazardItem { bool sigmet = false; std::string what, levels, where, when; };
+const double kHazardNearNm = 150;                              // how close an area must come to a listed airport to be shown
+// Where the listed airports are, from the same airport?ids=... answer that gives their states, in the order typed.
+inline std::vector<GeoPt> airportPoints(const std::string& json, const std::vector<std::string>& ids) {
+  std::vector<GeoPt> got, out; JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
+  f["icaoId"] = true; f["faaId"] = true; f["lat"] = true; f["lon"] = true;
+  JsonDocument d; if (deserializeJson(d, json, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return out;
+  for (JsonObject o : d.as<JsonArray>()) {
+    if (!o["lat"].is<double>() || !o["lon"].is<double>()) continue;
+    GeoPt g; g.lat = o["lat"]; g.lon = o["lon"];
+    std::string icao = upperText(o["icaoId"] | std::string("")), faa = upperText(o["faaId"] | std::string(""));
+    g.id = icao.size() > 1 ? icao : faa;
+    for (auto& id : ids) if (id == icao || id == faa) g.id = id;
+    got.push_back(g);
+  }
+  for (auto& id : ids) for (auto& g : got) if (g.id == id) out.push_back(g);
+  for (auto& g : got) if (std::find(ids.begin(), ids.end(), g.id) == ids.end()) out.push_back(g);
+  return out;
+}
+inline bool pointInArea(double lat, double lon, const std::vector<GeoPt>& a) {
+  bool in = false;
+  for (size_t i = 0, j = a.size() - 1; i < a.size(); j = i++)
+    if ((a[i].lat > lat) != (a[j].lat > lat) && lon < (a[j].lon - a[i].lon) * (lat - a[i].lat) / (a[j].lat - a[i].lat) + a[i].lon) in = !in;
+  return in;
+}
+// Nautical miles from a point to the nearest edge of an area (flat-map arithmetic, fine at these distances).
+inline double nmToArea(double lat, double lon, const std::vector<GeoPt>& a) {
+  double k = cos(lat * 3.14159265358979 / 180) * 60, best = 1e9;
+  for (size_t i = 0, j = a.size() - 1; i < a.size(); j = i++) {
+    double x1 = (a[j].lon - lon) * k, y1 = (a[j].lat - lat) * 60, x2 = (a[i].lon - lon) * k, y2 = (a[i].lat - lat) * 60;
+    double dx = x2 - x1, dy = y2 - y1, len = dx * dx + dy * dy, t = len > 0 ? -(x1 * dx + y1 * dy) / len : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    double px = x1 + t * dx, py = y1 + t * dy; best = std::min(best, sqrt(px * px + py * py));
+  }
+  return best;
+}
+// "over KTUS, KRYN", or "40 nm from KTUS" when it only comes close, or nothing when it is too far away to matter.
+inline std::string hazardWhere(const std::vector<GeoPt>& area, const std::vector<GeoPt>& pts) {
+  if (area.size() < 3) return "";
+  std::string over; int n = 0;
+  for (auto& p : pts) if (pointInArea(p.lat, p.lon, area)) { if (n < 4) over += (n ? ", " : "") + p.id; n++; }
+  if (n) { if (n > 4) { char b[16]; snprintf(b, sizeof b, " +%d", n - 4); over += b; } return "over " + over; }
+  double best = 1e9; std::string who;
+  for (auto& p : pts) { double d = nmToArea(p.lat, p.lon, area); if (d < best) { best = d; who = p.id; } }
+  if (best > kHazardNearNm) return "";
+  char b[48]; snprintf(b, sizeof b, "%d nm from %s", (int)(best + 0.5), who.c_str()); return b;
+}
+inline double jsonNum(JsonVariantConst v) { return v.is<const char*>() ? atof(v.as<const char*>()) : v.as<double>(); }
+inline std::vector<GeoPt> areaOf(JsonArrayConst coords) {
+  std::vector<GeoPt> a;
+  for (JsonObjectConst c : coords) { GeoPt g; g.lat = jsonNum(c["lat"]); g.lon = jsonNum(c["lon"]); a.push_back(g); }
+  return a;
+}
+inline long isoEpoch(const std::string& s) {                    // "2026-12-05T21:00:00.000Z"
+  int y, m, d, h, mi; if (sscanf(s.c_str(), "%d-%d-%dT%d:%d", &y, &m, &d, &h, &mi) != 5) return 0;
+  return daysFromCivil(y, m, d) * 86400L + h * 3600L + mi * 60L;
+}
+inline std::string clockText(long epoch, int offMin) {
+  long t = epoch + offMin * 60L; t = ((t % 86400) + 86400) % 86400;
+  char b[8]; snprintf(b, sizeof b, "%02ld%02ld", t / 3600, (t % 3600) / 60); return b;
+}
+inline std::string feetText(long ft) {
+  char b[24];
+  if (ft >= 18000) snprintf(b, sizeof b, "FL%03ld", ft / 100);
+  else if (ft >= 1000) snprintf(b, sizeof b, "%ld,%03ld ft", ft / 1000, ft % 1000);
+  else snprintf(b, sizeof b, "%ld ft", ft);
+  return b;
+}
+inline std::string levelText(const std::string& s) {            // G-AIRMET levels: "SFC", "FZL" or hundreds of feet
+  if (s.empty()) return "";
+  if (s == "SFC") return "surface";
+  if (s == "FZL") return "freezing level";
+  for (char c : s) if (c < '0' || c > '9') return s;
+  return feetText(atol(s.c_str()) * 100);
+}
+inline std::string rangeText(const std::string& lo, const std::string& hi) {
+  if (lo.empty() && hi.empty()) return "";
+  if (lo.empty()) return "up to " + hi;
+  if (hi.empty()) return "from " + lo;
+  return lo + " to " + hi;
+}
+// G-AIRMETs (the graphical AIRMETs): keep the low-altitude areas over or near the listed airports.
+template <typename In>
+inline bool parseGairmets(In&& in, const std::vector<GeoPt>& pts, long now, int offMin, std::vector<HazardItem>& out) {
+  JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
+  f["hazard"] = true; f["geometryType"] = true; f["validTime"] = true; f["severity"] = true; f["due_to"] = true; f["top"] = true; f["base"] = true;
+  f["coords"][0]["lat"] = true; f["coords"][0]["lon"] = true;
+  JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return false;
+  for (JsonObject o : d.as<JsonArray>()) {
+    std::string hz = upperText(o["hazard"] | std::string("")), sev = upperText(o["severity"] | std::string("")), what;
+    if (upperText(o["geometryType"] | std::string("")) != "AREA") continue;      // freezing-level lines aren't areas
+    if (hz == "ICE") what = "icing"; else if (hz == "TURB-LO") what = "turbulence"; else if (hz == "IFR") what = "IFR conditions";
+    else if (hz == "MT_OBSC") what = "mountain obscuration"; else if (hz == "SFC_WND") what = "surface wind over 30 kt";
+    else if (hz == "LLWS") what = "low-level wind shear"; else continue;         // TURB-HI is above 18,000 ft; freezing levels are left out
+    long valid = isoEpoch(o["validTime"] | std::string(""));
+    if (now > 1000000000L && valid && valid < now - 3 * 3600L) continue;
+    HazardItem h; h.where = hazardWhere(areaOf(o["coords"].as<JsonArrayConst>()), pts);
+    if (h.where.empty()) continue;
+    if (sev == "MOD" && (hz == "ICE" || hz == "TURB-LO")) what = "moderate " + what;
+    what[0] = (char)toupper(what[0]); h.what = what;
+    h.levels = rangeText(levelText(o["base"] | std::string("")), levelText(o["top"] | std::string("")));
+    std::string due = o["due_to"] | std::string("");
+    if (h.levels.empty() && (hz == "IFR" || hz == "MT_OBSC")) h.levels = due.size() > 34 ? due.substr(0, 34) : due;
+    if (valid) h.when = "for " + clockText(valid, offMin);
+    bool dup = false; for (auto& e : out) dup |= !e.sigmet && e.what == h.what && e.where == h.where && e.levels == h.levels;
+    if (!dup && out.size() < 20) out.push_back(h);
+  }
+  return true;
+}
+// SIGMETs: thunderstorms, severe turbulence, severe icing and the like. Put ahead of the AIRMETs.
+template <typename In>
+inline bool parseSigmets(In&& in, const std::vector<GeoPt>& pts, long now, int offMin, std::vector<HazardItem>& out) {
+  JsonDocument filter; JsonObject f = filter[0].to<JsonObject>();
+  f["hazard"] = true; f["validTimeFrom"] = true; f["validTimeTo"] = true; f["altitudeHi1"] = true; f["altitudeLow1"] = true;
+  f["coords"][0]["lat"] = true; f["coords"][0]["lon"] = true;
+  JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter)) || !d.is<JsonArray>()) return false;
+  std::vector<HazardItem> found;
+  for (JsonObject o : d.as<JsonArray>()) {
+    long to = o["validTimeTo"] | 0L;
+    if (now > 1000000000L && to && to < now) continue;                           // already over
+    HazardItem h; h.sigmet = true; h.where = hazardWhere(areaOf(o["coords"].as<JsonArrayConst>()), pts);
+    if (h.where.empty()) continue;
+    std::string hz = upperText(o["hazard"] | std::string(""));
+    long hi = o["altitudeHi1"] | 0L, lo = o["altitudeLow1"] | 0L;
+    if (hz == "CONVECTIVE") { h.what = "Thunderstorms"; if (hi) h.levels = "tops to " + feetText(hi); }
+    else {
+      h.what = hz == "TURB" ? "Severe turbulence" : hz == "ICE" ? "Severe icing" : hz == "IFR" ? "IFR conditions"
+             : hz == "MTN OBSCN" ? "Mountain obscuration" : hz == "ASH" ? "Volcanic ash" : hz.empty() ? std::string("See the briefing") : hz;
+      h.levels = rangeText(lo ? feetText(lo) : std::string(), hi ? feetText(hi) : std::string());
+    }
+    if (to) h.when = "until " + clockText(to, offMin);
+    if (found.size() < 20) found.push_back(h);
+  }
+  out.insert(out.begin(), found.begin(), found.end());
+  return true;
+}
+
 /* ---------------- recent flights (MyFlightbook) ---------------- */
 struct FlightRow { std::string date, tail, route, comment; double total = 0, night = 0; int landings = 0, approaches = 0; };
 // The same answer the board already reads for the Hobbs time, so this costs MyFlightbook nothing extra.
@@ -317,6 +456,7 @@ struct PageData {
   std::vector<WxStation> wx;
   std::vector<NotamItem> notams; int notamTotal = 0; std::vector<std::string> notamFailed;
   std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates; std::string tfrError;
+  std::vector<HazardItem> hazards; std::string hazError;   // SIGMETs and G-AIRMETs near the listed airports
   std::vector<TodoItem> todo; int todoOpen = 0; bool todoSetUp = false;
   std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
   std::vector<FlightRow> flights; bool mfbConnected = false;

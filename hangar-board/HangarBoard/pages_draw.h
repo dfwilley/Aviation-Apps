@@ -57,19 +57,45 @@ inline void drawWxPage(Painter& p, const PageData& d) {
   }
 }
 
-// TFRs for the states the typed airports are in, one to a row, filling the page (NOTAMs were taken off in 1.11).
+// SIGMETs and AIRMETs near the listed airports, one to a row, sitting at the bottom of the TFR page.
+// Gives back the y where the block starts, so the TFR list above knows how much room it has.
+inline int drawHazards(Painter& p, const PageData& d, bool draw) {
+  const int L = 14, R = 786, last = 426, maxRows = 6;
+  if (!d.hazError.empty() || d.hazards.empty()) {
+    if (draw) {
+      p.g.drawFastHLine(L, last - 22, R - L, C_BLACK);
+      if (!d.hazError.empty()) p.text(&FreeSansBold9pt7b, L, last, "SIGMETs and AIRMETs couldn't be read (" + d.hazError + "). Check aviationweather.gov.", p.alertColor());
+      else p.text(&FreeSansBold9pt7b, L, last, "No SIGMETs or AIRMETs within 150 nm of these airports.", C_BLACK);
+    }
+    return last - 22;
+  }
+  int rows = std::min<int>(maxRows, d.hazards.size()), h = last - 28 - 20 * (rows - 1);
+  if (!draw) return h - 20;
+  char t[80]; int more = (int)d.hazards.size() - rows;
+  if (more > 0) snprintf(t, sizeof t, "SIGMETs and AIRMETs near these airports (+ %d more)", more);
+  else snprintf(t, sizeof t, "SIGMETs and AIRMETs near these airports");
+  p.text(&FreeSansBold12pt7b, L, h, t, C_BLACK); p.g.drawFastHLine(L, h + 8, R - L, C_BLACK);
+  for (int i = 0; i < rows; i++) {
+    const HazardItem& z = d.hazards[i]; int y = h + 28 + 20 * i, x = L;
+    if (z.sigmet) x = p.alertMark(x, y - 2);
+    x = p.text(&FreeSansBold9pt7b, x, y, (z.sigmet ? "SIGMET  " : "AIRMET  ") + z.what, z.sigmet ? p.alertColor() : C_BLACK) + 14;
+    std::string right = z.where + (z.when.empty() ? "" : "   " + z.when);
+    int room = R - p.width(&FreeSans9pt7b, right) - 14 - x;      // the middle text gives way to the place and time
+    if (!z.levels.empty() && room > 40) { auto ln = p.wrap(&FreeSans9pt7b, z.levels, room); if (!ln.empty()) p.text(&FreeSans9pt7b, x, y, ln[0], C_BLACK); }
+    p.textRight(&FreeSans9pt7b, R, y, right, C_BLACK);
+  }
+  return h - 20;
+}
+
+// TFRs for the states the typed airports are in, one to a row, with the weather hazards under them (NOTAMs were taken off in 1.11).
 inline void drawTfrPage(Painter& p, const PageData& d) {
-  const int L = 14, R = 786, bottom = 420; int y = 72;
+  const int L = 14, R = 786; int y = 72;
+  int top = drawHazards(p, d, false), moreY = top - 10, bottom = moreY - 8;
   std::string where = d.tfrStates.empty() ? std::string("the area") : joinIds(d.tfrStates, ", ");
-  const char* brief = "NOTAMs are not shown here. Get NOTAMs and TFRs from an official briefing.";
-  if (!d.tfrError.empty()) {
-    drawPageNote(p, 90, "TFRs couldn't be read", "tfr.faa.gov didn't answer as expected (" + d.tfrError + "). Check tfr.faa.gov before flight.");
-    p.text(&FreeSans9pt7b, L, 448, brief, C_BLACK); return;
-  }
-  if (d.tfrs.empty()) {
-    p.text(&FreeSansBold18pt7b, L, 110, "No TFRs listed in " + where, C_BLACK);
-    p.text(&FreeSans9pt7b, L, 448, brief, C_BLACK); return;
-  }
+  p.text(&FreeSans9pt7b, L, 448, "NOTAMs are not shown here. Get NOTAMs, TFRs and weather from an official briefing.", C_BLACK);
+  drawHazards(p, d, true);
+  if (!d.tfrError.empty()) { drawPageNote(p, 90, "TFRs couldn't be read", "tfr.faa.gov didn't answer as expected (" + d.tfrError + "). Check tfr.faa.gov before flight."); return; }
+  if (d.tfrs.empty()) { p.text(&FreeSansBold18pt7b, L, 100, "No TFRs listed in " + where, C_BLACK); return; }
   char h[64]; snprintf(h, sizeof h, "%d TFR%s in %s", (int)d.tfrs.size(), d.tfrs.size() == 1 ? "" : "s", where.c_str());
   p.text(&FreeSansBold12pt7b, L, y, h, C_BLACK); y += 10; p.g.drawFastHLine(L, y, R - L, C_BLACK); y += 26;
   int shown = 0;
@@ -86,8 +112,7 @@ inline void drawTfrPage(Painter& p, const PageData& d) {
     for (auto& ln : lines) { p.text(&FreeSans9pt7b, L + 24, y, ln, C_BLACK); y += 19; }
     y += 8; shown++;
   }
-  if (shown < (int)d.tfrs.size()) { char b[64]; snprintf(b, sizeof b, "+ %d more - see tfr.faa.gov", (int)d.tfrs.size() - shown); p.text(&FreeSansBold9pt7b, L, 428, b, p.alertColor()); }
-  p.text(&FreeSans9pt7b, L, 448, brief, C_BLACK);
+  if (shown < (int)d.tfrs.size()) { char b[64]; snprintf(b, sizeof b, "+ %d more - see tfr.faa.gov", (int)d.tfrs.size() - shown); p.text(&FreeSansBold9pt7b, L, moreY, b, p.alertColor()); }
 }
 
 // Open items from the N721NE To Do List, in two columns: dated ones first, overdue in the alert color.
