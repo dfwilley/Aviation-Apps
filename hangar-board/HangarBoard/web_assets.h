@@ -114,7 +114,13 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <p class="muted">The board downloads the new version over Wi-Fi and restarts. Your settings are kept. If an update ever fails, the board keeps its old version, and loading a file by USB still works.</p></div></div>
 
 <h2>Wi-Fi</h2>
-<div class="card"><p class="muted">Forget the saved Wi-Fi network and start the setup network again.</p>
+<div class="card"><div id="wifiMany" style="display:none"><p class="muted">The board remembers up to four networks and joins whichever one is in range. Passwords stay on the board.</p>
+<div id="wifiList"></div>
+<label for="wifiName">Add a network</label><input id="wifiName" placeholder="Network name" autocapitalize="none" autocorrect="off" maxlength="32">
+<input id="wifiPw" type="password" placeholder="Password" maxlength="64" style="margin-top:6px">
+<div class="row" style="margin-top:8px"><button onclick="wifiAdd()">Add network</button></div>
+<p class="muted" id="wifiMsg"></p><hr></div>
+<p class="muted">Forget every saved Wi-Fi network and start the setup network again.</p>
 <button onclick="wifiReset()" id="wifiBtn">Reset Wi-Fi</button></div>
 
 <h2>Latest weather</h2>
@@ -126,7 +132,7 @@ var cfg={}, PINS=['cs','dc','rst','busy','sck','mosi'];
 function $(i){return document.getElementById(i)}
 function msg(t,cls){var s=$('status');s.textContent=t;s.className='muted '+(cls||'')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('feedUrl').value=cfg.feedUrl||'';status();otaPoll()}).catch(()=>msg('Could not reach the board','bad'))}
+function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('feedUrl').value=cfg.feedUrl||'';status();otaPoll();wifiShow()}).catch(()=>msg('Could not reach the board','bad'))}
 function status(){fetch('/api/status').then(r=>r.json()).then(s=>{$('pageNow').textContent='On the screen now: '+(s.page||'Main')+' page'+(s.buttonPin<0?' · no button pin in use':'')+(s.backPin>=0&&cfg.backMode===0?' · switch set to step '+(s.backNow?'backwards':'forwards'):'')+' · firmware '+(s.version||'');msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
 function fillPages(){var b=$('buttonPin'),pico=cfg.board=='pico',o='<option value="-2">Usual ('+(pico?'GP15':'GPIO 0, the BOOT button')+')</option><option value="-1">No button</option>',k=$('backPin'),ko='<option value="-2">Usual ('+(pico?'GP14':'none')+')</option><option value="-1">None</option>',pins='';
  for(var i=0;i<=(pico?28:39);i++){if(pico&&i>=23&&i<=25)continue;pins+='<option value="'+i+'">'+(pico?'GP':'GPIO ')+i+'</option>'}
@@ -170,6 +176,9 @@ function otaPoll(){fetch('/api/update').then(r=>r.json()).then(u=>{otaShow(u);if
 function otaCheck(){post('/api/update/check').then(()=>setTimeout(otaPoll,1500))}
 function otaStart(){fetch('/api/update').then(r=>r.json()).then(u=>{otaFrom=u.current;otaTries=0;post('/api/update/start').then(()=>{$('otaGo').style.display='none';$('otaMsg').textContent='Downloading and installing. Leave the board plugged in. This page will say when it is done, in about three minutes.';setTimeout(otaWait,20000)})})}
 function otaWait(){otaTries++;fetch('/api/update').then(r=>r.json()).then(u=>{if(u.busy||/restarting/.test(u.note||'')){if(otaTries<40)setTimeout(otaWait,6000);return}otaShow(u);if(u.current!=otaFrom)$('otaMsg').textContent='Done. The board is now running version '+u.current+'.';else if(!u.note)$('otaMsg').textContent='The board restarted and is running version '+u.current+'.'}).catch(()=>{if(otaTries<40)setTimeout(otaWait,6000);else $('otaMsg').textContent='The board has not come back yet. Reload this page in a minute.'})}
+function wifiShow(){fetch('/api/wifi').then(r=>r.json()).then(w=>{if(!w.can)return;$('wifiMany').style.display='';var h='';(w.nets||[]).forEach(function(n){h+='<div class="row" style="align-items:center;margin:4px 0"><span style="flex:1">'+esc(n)+(n==w.now?' <b>(in use now)</b>':'')+'</span>'+((w.nets.length>1&&n!=w.now)?'<button data-n="'+esc(n)+'" onclick="wifiForget(this.dataset.n)">Forget</button>':'')+'</div>'});$('wifiList').innerHTML=h||'<p class="muted">No networks saved.</p>'}).catch(()=>{})}
+function wifiAdd(){var n=$('wifiName').value.trim();if(!n){$('wifiMsg').textContent='Type the network name first.';return}fetch('/api/wifi/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:n,pass:$('wifiPw').value})}).then(r=>r.json()).then(r=>{$('wifiMsg').textContent=r.ok?'Saved. The board will join it whenever it is in range and the network in use is not.':'That name or password is too long.';if(r.ok){$('wifiName').value='';$('wifiPw').value=''}wifiShow()}).catch(()=>{$('wifiMsg').textContent='Could not reach the board.'})}
+function wifiForget(n){post('/api/wifi/forget',{ssid:n}).then(wifiShow)}
 var wifiArmed=false;function wifiReset(){if(!wifiArmed){wifiArmed=true;$('wifiBtn').textContent='Tap again to confirm';setTimeout(()=>{wifiArmed=false;$('wifiBtn').textContent='Reset Wi-Fi'},5000);return}
  post('/api/wifi-reset');msg('Wi-Fi forgotten. Join "HangarBoard-Setup" on your phone to set it up again.','ok')}
 

@@ -449,6 +449,47 @@ inline bool parseTodo(In&& in, std::vector<TodoItem>& out, int& openCount) {
   return true;
 }
 
+/* ---------------- saved Wi-Fi networks (Pico W) ---------------- */
+struct WifiNet { std::string ssid, pass; };
+const size_t kMaxWifi = 4;
+// The saved file: {"nets":[{"ssid":..,"pass":..},..]}. Before 1.13 it held one network as {"ssid":..,"pass":..}.
+inline std::vector<WifiNet> parseWifi(const std::string& json) {
+  std::vector<WifiNet> out; JsonDocument d; if (deserializeJson(d, json)) return out;
+  auto take = [&](JsonVariantConst v) {
+    WifiNet n; n.ssid = v["ssid"] | std::string(""); n.pass = v["pass"] | std::string("");
+    if (n.ssid.empty() || n.ssid.size() > 32 || n.pass.size() > 64 || out.size() >= kMaxWifi) return;
+    for (auto& e : out) if (e.ssid == n.ssid) return;
+    out.push_back(n);
+  };
+  if (d["nets"].is<JsonArrayConst>()) { for (JsonVariantConst v : d["nets"].as<JsonArrayConst>()) take(v); }
+  else take(d.as<JsonVariantConst>());
+  return out;
+}
+inline std::string wifiToJson(const std::vector<WifiNet>& nets) {
+  JsonDocument d; JsonArray a = d["nets"].to<JsonArray>();
+  for (auto& n : nets) { JsonObject o = a.add<JsonObject>(); o["ssid"] = n.ssid; o["pass"] = n.pass; }
+  std::string s; serializeJson(d, s); return s;
+}
+// A network typed in goes to the top of the list; the same name again replaces its password. The oldest drops off past four.
+inline bool addWifi(std::vector<WifiNet>& nets, const std::string& ssid, const std::string& pass) {
+  if (ssid.empty() || ssid.size() > 32 || pass.size() > 64) return false;
+  for (size_t i = 0; i < nets.size(); i++) if (nets[i].ssid == ssid) { nets.erase(nets.begin() + i); break; }
+  nets.insert(nets.begin(), WifiNet{ssid, pass});
+  if (nets.size() > kMaxWifi) nets.resize(kMaxWifi);
+  return true;
+}
+// The last network can't be forgotten this way: the board would have nothing to join (Reset Wi-Fi is for that).
+inline bool forgetWifi(std::vector<WifiNet>& nets, const std::string& ssid) {
+  if (nets.size() < 2) return false;
+  for (size_t i = 0; i < nets.size(); i++) if (nets[i].ssid == ssid) { nets.erase(nets.begin() + i); return true; }
+  return false;
+}
+// Which saved network to try: the first one on the list that the scan can see, or -1 when none is in sight.
+inline int pickWifi(const std::vector<WifiNet>& nets, const std::vector<std::string>& seen) {
+  for (size_t i = 0; i < nets.size(); i++) if (std::find(seen.begin(), seen.end(), nets[i].ssid) != seen.end()) return (int)i;
+  return -1;
+}
+
 /* ---------------- everything one extra page shows ---------------- */
 struct PageData {
   int page = PAGE_MAIN; std::string tail, updated, footer, error;
