@@ -111,7 +111,7 @@ int main() {
     check("item kinds are named in plain words", todoTypeText("flight") == "Flight test" && todoTypeText("records") == "Records");
     std::vector<TodoItem> t2; int o2 = 0;
     check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", t2, o2) && !parseTodo("{\"schema\":1}", t2, o2)); }
-  check("the button order: weather, NOTAMs and TFRs together, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "NOTAMs and TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
+  check("the button order: weather, TFRs, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;

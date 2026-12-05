@@ -5,9 +5,9 @@
 
 namespace hb {
 
-enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_FLIGHTS, PAGE_FUEL, PAGE_TODO, PAGE_COUNT };   // the order the button steps through. NOTAMs and TFRs share a page
+enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_FLIGHTS, PAGE_FUEL, PAGE_TODO, PAGE_COUNT };   // the order the button steps through. PAGE_NOTAM is the TFR page (NOTAMs were taken off in 1.11)
 inline const char* pageName(int p) {
-  static const char* n[] = {"Main", "Weather", "NOTAMs and TFRs", "Recent flights", "Fuel prices", "To Do list"};
+  static const char* n[] = {"Main", "Weather", "TFRs", "Recent flights", "Fuel prices", "To Do list"};
   return p >= 0 && p < PAGE_COUNT ? n[p] : "";
 }
 

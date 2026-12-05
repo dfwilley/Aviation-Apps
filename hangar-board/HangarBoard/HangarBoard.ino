@@ -5,7 +5,7 @@
   airport, plus aircraft maintenance and pilot currency due items. Due items can be
   loaded from the Access maintenance database on the settings page (read-only).
   The Hobbs time can follow the owner's MyFlightbook logbook (read-only, optional).
-  A push button steps through extra pages: weather, NOTAMs, TFRs and fuel prices for airports the owner
+  A push button steps through extra pages: weather, TFRs and fuel prices for airports the owner
   lists, and recent flights from MyFlightbook. After a few minutes the main screen comes back by itself.
 
   Weather: aviationweather.gov (NWS Aviation Weather Center data API).
@@ -53,7 +53,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.10.2";
+static const char* FW_VERSION = "1.11.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -77,7 +77,6 @@ int curPage = PAGE_MAIN, btnPin = -1, backPin = -1;
 volatile int pressCount = 0, backCount = 0, webSteps = 0; volatile unsigned long lastPressMs = 0, lastBackMs = 0;
 unsigned long pageShownAt = 0;
 std::vector<FuelPrice> feedFuel; std::string feedFuelDate;      // from the daily data file
-String notamNote;                                               // what the FAA answered the last time the NOTAM page was read, for the settings page
 std::vector<FlightRow> mfbRecent;                               // from the same MyFlightbook answer that gives the Hobbs time
 
 /* ---------- settings storage ---------- */
@@ -524,16 +523,7 @@ void fillPage(PageData& pd, time_t now, int off) {
     if (pd.error.empty()) { httpGet(base + "metar?ids=" + idList.c_str() + "&format=json", m, code); httpGet(base + "taf?ids=" + idList.c_str() + "&format=json", t, code); }
     pd.wx = fillWxPage(pd.ids, cfg, m, t, (long)now, off);
   } else if (pd.page == PAGE_NOTAM) {
-    std::vector<NotamItem> all; std::vector<std::string> failed; notamNote = "";
-    for (auto& id : pd.ids) {
-      size_t before = all.size(); int totalBefore = pd.notamTotal;
-      int code = pd.error.empty() ? fetchInto("https://notams.aim.faa.gov/notamSearch/search", notamSearchBody(id).c_str(),
-                                              [&](Stream& s) { return parseNotams(s, id, all, pd.notamTotal); }) : -1;
-      if (code != 200) { failed.push_back(id); pd.error = errText(code).c_str(); }
-      notamNote += String(notamNote.length() ? "; " : "") + id.c_str() + " " + (code == 200 ? String("answered, ") + (int)(all.size() - before) + " kept of " + (pd.notamTotal - totalBefore) : errText(code) + " (" + code + ")");
-    }
-    pd.notamFailed = failed;
-    pd.notams = groupNotams(pd.ids, all, failed);
+    // TFRs only since 1.11: the FAA NOTAM Search refuses requests from a device (error 403), so NOTAMs were taken off.
     if (WiFi.status() != WL_CONNECTED) pd.tfrError = "no Wi-Fi";   // TFRs share this page, with their own error so one source failing doesn't hide the other
     else {
       std::string body; int code = 0;
@@ -628,7 +618,7 @@ void setupServer() {
   server.on("/api/status", HTTP_GET, []() {
     JsonDocument d; d["updated"] = lastUpdatedText; d["wxError"] = data.wxError; d["metar"] = lastMetarRaw; d["taf"] = lastTafRaw;
     d["ip"] = WiFi.localIP().toString().c_str(); d["version"] = FW_VERSION; d["board"] = HB_BOARD_NAME;
-    d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin; d["notamNote"] = notamNote.c_str();
+    d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin;
     d["backNow"] = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
     std::string s; serializeJson(d, s); sendJson(s);
   });
