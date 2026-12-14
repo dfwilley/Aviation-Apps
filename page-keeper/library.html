@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page Keeper</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Page Keeper <span class="k" id="version"></span></h1>
+  <p class="k" id="hotkey"></p>
+</header>
+
+<p id="status" class="status" hidden></p>
+
+<section id="setup" class="card" hidden>
+  <h2>One-time setup: your Claude API key</h2>
+  <p>Page Keeper sends each page you keep to Claude for the summary. That uses an Anthropic API key of your own, which is billed by use and is separate from the Claude app subscription. A typical article costs a few cents.</p>
+  <ol>
+    <li>Sign in at the Anthropic Console (platform.claude.com), add a little credit, and create an API key.</li>
+    <li>Paste the key here and press Save.</li>
+  </ol>
+  <p><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-..." aria-label="API key"> <button id="saveKey" class="primary">Save</button></p>
+  <p class="k">The key is stored only in this browser on this computer. It is never put in a backup.</p>
+</section>
+
+<section id="listView">
+  <p><input id="q" type="search" placeholder="Search everything you have kept" aria-label="Search"></p>
+  <p class="k" id="count"></p>
+  <ul id="list" class="list"></ul>
+  <p id="empty" class="card" hidden></p>
+</section>
+
+<section id="detail" hidden></section>
+
+<footer>
+  <h2>Settings</h2>
+  <p><button id="shortcuts">Change the hotkey</button> <button id="backup">Save a backup file</button> <button id="restore">Restore from a backup file</button> <button id="changeKey">Change the API key</button> <button id="forgetKey">Remove the API key</button></p>
+  <input id="file" type="file" accept=".json,application/json" hidden>
+  <p class="k">What you keep stays in this browser on this computer. A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, and nowhere else. Summaries are written by Claude and can be wrong: check the page itself before relying on a number.</p>
+</footer>
+<script src="core.js"></script>
+<script src="library.js"></script>
+</body>
+</html>

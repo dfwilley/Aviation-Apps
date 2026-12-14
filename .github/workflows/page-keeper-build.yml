@@ -1,0 +1,54 @@
+name: Page Keeper - tests and download file
+
+# Runs the checks on every branch. On main it also zips the add-on and replaces the fixed
+# release, so the download link never changes:
+# https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper.zip
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'page-keeper/**'
+      - '.github/workflows/page-keeper-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run tests
+        run: node page-keeper/test.js
+      - name: Zip the add-on
+        run: |
+          mkdir -p out/PageKeeper
+          cp -r page-keeper/manifest.json page-keeper/*.js page-keeper/*.html page-keeper/*.css page-keeper/icons out/PageKeeper/
+          rm out/PageKeeper/test.js
+          cd out && zip -r PageKeeper.zip PageKeeper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PageKeeper
+          path: out/PageKeeper.zip
+      - name: Publish the download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=page-keeper-latest
+          VERSION=$(node -p "require('./page-keeper/manifest.json').version")
+          TITLE="Page Keeper $VERSION for Chrome and Edge (newest)"
+          NOTES="Unzip, then load the PageKeeper folder in Chrome or Edge. Steps: https://github.com/${GITHUB_REPOSITORY}/blob/main/page-keeper/README.md
+
+          This release is replaced by every new build, so the download link never changes:
+          https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/PageKeeper.zip"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/PageKeeper.zip --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest=false
+          else
+            gh release create "$TAG" out/PageKeeper.zip --title "$TITLE" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
+          fi
