@@ -3,8 +3,9 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.7";
-  var MODEL = "claude-opus-5-5";
+  var VERSION = "1.8";
+  // Claude Haiku 5.5, the low-cost model (the owner chose it over Claude Opus 5.5 on December 14, 2026, version 1.8).
+  var MODEL = "claude-haiku-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
   var MAX_CHARS = 300000;
@@ -75,8 +76,6 @@
       model: MODEL,
       max_tokens: 16000,
       stream: true,
-      // If Claude's safety check declines a page, the service retries on another model by itself.
-      fallbacks: "default",
       output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
       system: SYSTEM,
       messages: [{ role: "user", content: parts.join("\n\n") }]
@@ -88,7 +87,6 @@
       "content-type": "application/json",
       "x-api-key": key,
       "anthropic-version": "2023-06-01",
-      "anthropic-beta": "server-side-fallback-2026-07-01",
       "anthropic-dangerous-direct-browser-access": "true"
     };
   }
@@ -145,6 +143,8 @@
     "claude-fable-5-2": [8, 40], "claude-opus-5-5": [4, 20], "claude-opus-5": [5, 25], "claude-opus-4-8": [5, 25], "claude-opus-4-7": [5, 25],
     "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5]
   };
+  // Claude Haiku 5.5 has a second, dearer price when more than 100,000 tokens are read in one request.
+  var LONG_PRICES = { "claude-haiku-5-5": { over: 100000, price: [0.5, 2.5] } };
 
   // Pick the token counts and the model out of the answer's events. The counts come more than once; the last ones are final.
   function usageOf(events) {
@@ -166,11 +166,13 @@
   // Dollars for one answer. A model not in the list is priced as the usual one.
   function costOf(u) {
     // The longest name that fits wins, so "claude-opus-5-5" is not mistaken for "claude-opus-5".
-    var price = PRICES[MODEL], best = 0;
+    var name = MODEL, best = 0;
     Object.keys(PRICES).forEach(function (m) {
-      if (u && u.model && (u.model === m || u.model.indexOf(m + "-") === 0) && m.length > best) { best = m.length; price = PRICES[m]; }
+      if (u && u.model && (u.model === m || u.model.indexOf(m + "-") === 0) && m.length > best) { best = m.length; name = m; }
     });
     if (!u) return 0;
+    var price = PRICES[name], long = LONG_PRICES[name];
+    if (long && u.input > long.over) price = long.price;
     return (u.input * price[0] + u.output * price[1]) / 1e6;
   }
 

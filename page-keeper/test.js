@@ -44,9 +44,10 @@ test("a highlighted part is used only when it is long enough", () => {
 
 test("the request names the model, asks for the fixed answer shape and carries the page", () => {
   const body = Core.buildRequest({ url: "https://e.com/sb", title: "Bulletin", text: "Torque to 25 in-lb.", truncated: true, selection: false }, null);
-  assert.strictEqual(body.model, "claude-opus-5-5");
+  assert.strictEqual(body.model, "claude-haiku-5-5");
   assert.strictEqual(body.stream, true);
-  assert.strictEqual(body.fallbacks, "default");
+  assert.ok(!("fallbacks" in body), "Claude Haiku 5.5 has no hand-over to another model, and the service refuses a list of them");
+  assert.strictEqual(body.output_config.effort, "medium");
   assert.deepStrictEqual(body.output_config.format, { type: "json_schema", schema: Core.SCHEMA });
   assert.strictEqual(Core.SCHEMA.additionalProperties, false);
   assert.ok(!("thinking" in body) && !("temperature" in body));
@@ -61,7 +62,7 @@ test("the key goes only in the header", () => {
   const h = Core.headers("sk-ant-made-up");
   assert.strictEqual(h["x-api-key"], "sk-ant-made-up");
   assert.strictEqual(h["anthropic-version"], "2023-06-01");
-  assert.strictEqual(h["anthropic-beta"], "server-side-fallback-2026-07-01");
+  assert.ok(!("anthropic-beta" in h));
   assert.ok(!JSON.stringify(Core.buildRequest({ url: "u", title: "t", text: "x" }, null)).includes("sk-ant"));
 });
 
@@ -70,7 +71,7 @@ function sse(events) { return events.map((e) => "event: " + e.type + "\ndata: " 
 function answerEvents(obj, stop) {
   const t = JSON.stringify(obj), half = Math.floor(t.length / 2);
   return [
-    { type: "message_start", message: { model: "claude-opus-5-5", usage: { input_tokens: 7500, output_tokens: 1 } } },
+    { type: "message_start", message: { model: "claude-haiku-5-5", usage: { input_tokens: 7500, output_tokens: 1 } } },
     { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
     { type: "content_block_stop", index: 0 },
     { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
@@ -339,11 +340,16 @@ test("shift-click takes every page between the last one clicked and this one, ei
 // ---------- what a review cost ----------
 test("the cost of an answer is worked out from the tokens read and written and the model that answered", () => {
   const u = Core.usageOf(answerEvents(GOOD));
-  assert.deepStrictEqual(u, { input: 7500, output: 1000, model: "claude-opus-5-5" });
-  assert.strictEqual(Core.costOf(u), 0.05);   // 7,500 read at $4 a million is 3 cents; 1,000 written at $20 a million is 2 cents
+  assert.deepStrictEqual(u, { input: 7500, output: 1000, model: "claude-haiku-5-5" });
+  assert.strictEqual(Core.costOf(u), 0.00125);   // 7,500 read at 10 cents a million is 0.075 cents; 1,000 written at 50 cents a million is 0.05 cents
+  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "claude-opus-5-5" }), 0.05);
   assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "claude-opus-4-8" }), 0.0625);
   assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "claude-haiku-5-5-20261001" }), 0.00125);
-  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "something-new" }), 0.05);
+  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "something-new" }), 0.00125);
+  // Past 100,000 tokens read, Claude Haiku 5.5 charges its dearer price for the whole request.
+  assert.strictEqual(Core.costOf({ input: 100000, output: 1000, model: "claude-haiku-5-5" }), 0.0105);
+  assert.strictEqual(Core.costOf({ input: 100001, output: 1000, model: "claude-haiku-5-5" }), (100001 * 0.5 + 1000 * 2.5) / 1e6);
+  assert.strictEqual(Core.costOf({ input: 200000, output: 1000, model: "claude-opus-5-5" }), 0.82);
   assert.deepStrictEqual(Core.usageOf([]), { input: 0, output: 0, model: "" });
   assert.strictEqual(Core.costOf(Core.usageOf([])), 0);
   const cached = Core.usageOf([{ type: "message_start", message: { usage: { input_tokens: 100, cache_read_input_tokens: 400, output_tokens: 1 } } }, { type: "message_delta", usage: { output_tokens: 50 } }, { type: "message_delta", usage: { output_tokens: 80 } }]);
@@ -606,9 +612,10 @@ test("hotkey on a page: the text goes to Claude with the key, and the summary is
   assert.strictEqual(b.store.status.kind, "good");
   assert.ok(/Kept/.test(b.seen.toasts[b.seen.toasts.length - 1][0]));
   assert.ok(!JSON.stringify(b.store.pages).includes("sk-ant"));
-  assert.strictEqual(kept[0].reviews[0].cost, 0.05);
+  assert.strictEqual(kept[0].reviews[0].cost, 0.00125);
   assert.strictEqual(b.store.spend.n, 1);
-  assert.strictEqual(b.store.spend.usd, 0.05);
+  assert.strictEqual(b.store.spend.usd, 0.00125);
+  assert.strictEqual(JSON.parse(b.seen.requests[0].init.body).model, "claude-haiku-5-5");
 });
 
 test("a page the browser won't let it read, and a refused key, are reported and nothing is filed", async () => {
@@ -658,8 +665,8 @@ test("Firefox version: the timer fetches a watched page signed out, and asks Cla
   assert.strictEqual(c.store.pages.p1.reviews[0].changed, "The interval is now 25 hours.");
   assert.strictEqual(c.store.pages.p1.watch.unseen, true);
   assert.strictEqual(c.store.auto.n, 1);
-  assert.strictEqual(c.store.spend.usd, 0.05);
-  assert.strictEqual(c.store.pages.p1.reviews[0].cost, 0.05);
+  assert.strictEqual(c.store.spend.usd, 0.00125);
+  assert.strictEqual(c.store.pages.p1.reviews[0].cost, 0.00125);
   assert.strictEqual(c.seen.badge[c.seen.badge.length - 1], "1");
   assert.ok(/1 watched page has changed/.test(c.store.status.text));
 });

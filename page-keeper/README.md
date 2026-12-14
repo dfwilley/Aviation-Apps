@@ -19,7 +19,7 @@ A small add-on for Chrome, Edge or Firefox on the PC. Press a hotkey on any web 
 
 ## What it needs
 
-An Anthropic API key of your own. This is billed by use and is separate from the Claude app subscription: sign in at the Anthropic Console (platform.claude.com), add a little credit and create a key. An ordinary article costs a few cents; a very long page can cost around 40 cents. The setup screen opens by itself the first time.
+An Anthropic API key of your own. This is billed by use and is separate from the Claude app subscription: sign in at the Anthropic Console (platform.claude.com), add a little credit and create a key. Page Keeper uses Claude Haiku 5.5, Anthropic's low-cost model: an ordinary article costs a small fraction of a cent, and the longest page it will send costs about 5 cents. The setup screen opens by itself the first time.
 
 ## Installing it in Firefox
 
