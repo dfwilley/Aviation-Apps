@@ -70,7 +70,12 @@ async function ask(key, body) {
     events = events.concat(p.events);
   }
   events = events.concat(Core.parseSSE(buf + "\n\n").events);
-  return Core.collect(events);
+  // Note what this answer cost before anything else, so it is counted even if the answer turns out to be unusable.
+  var usage = Core.usageOf(events), cost = Core.costOf(usage);
+  if (cost > 0) await set({ spend: Core.addSpend((await get("spend")).spend, cost, Date.now()) });
+  var a = Core.collect(events);
+  a.usage = usage; a.cost = cost;
+  return a;
 }
 
 var busy = false;

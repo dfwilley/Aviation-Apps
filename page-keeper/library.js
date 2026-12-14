@@ -6,7 +6,7 @@
   var FIREFOX = /Firefox\//.test(navigator.userAgent);
   // Watching pages for changes needs the browser's timer, which only the Firefox version asks for.
   var WATCH = !!chrome.alarms;
-  var pages = {}, settings = {}, openId = null, noteTimer = null;
+  var pages = {}, settings = {}, spend = null, openId = null, noteTimer = null;
   // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
   var picking = false, picked = {}, shown = [], anchor = null;
   var $ = function (id) { return document.getElementById(id); };
@@ -20,7 +20,8 @@
   }
 
   function load() {
-    return chrome.storage.local.get(["pages", "settings", "status"]).then(function (d) {
+    return chrome.storage.local.get(["pages", "settings", "status", "spend"]).then(function (d) {
+      spend = d.spend || null;
       pages = d.pages || {};
       settings = d.settings || {};
       showStatus(d.status);
@@ -39,6 +40,9 @@
   function render() {
     $("setup").hidden = !!settings.apiKey && location.hash !== "#key";
     $("changeKey").hidden = $("forgetKey").hidden = !settings.apiKey;
+    $("spend").textContent = Core.spendText(spend, Date.now());
+    $("spendNote").textContent = "Worked out from the amount of text Claude read and wrote, at Anthropic's published prices on " + Core.PRICES_DATE +
+      ". It is an estimate and starts with version 1.7; the Usage page of the Anthropic Console has the real bill.";
     $("watchSet").hidden = !WATCH;
     if (WATCH) $("watchEvery").value = Core.WATCH_EVERY[settings.watchEvery] ? settings.watchEvery : "day";
     if (openId && pages[openId]) { renderDetail(pages[openId]); return; }
@@ -145,6 +149,7 @@
     var bits = [];
     if (r.selection) bits.push("Only the part you highlighted was reviewed.");
     if (r.truncated) bits.push("The page was too long to send whole; only the first " + r.chars.toLocaleString("en-US") + " characters were reviewed.");
+    if (Core.costLine(r)) bits.push(Core.costLine(r));
     if (bits.length) d.appendChild(el("p", "k", bits.join(" ")));
     return d;
   }
@@ -369,7 +374,8 @@
     if (ch.pages) pages = ch.pages.newValue || {};
     if (ch.settings) settings = ch.settings.newValue || {};
     if (ch.status) showStatus(ch.status.newValue);
-    if (ch.pages || ch.settings) render();
+    if (ch.spend) spend = ch.spend.newValue || null;
+    if (ch.pages || ch.settings || ch.spend) render();
   });
 
   chrome.commands.getAll().then(function (list) {

@@ -70,7 +70,7 @@ function sse(events) { return events.map((e) => "event: " + e.type + "\ndata: " 
 function answerEvents(obj, stop) {
   const t = JSON.stringify(obj), half = Math.floor(t.length / 2);
   return [
-    { type: "message_start", message: {} },
+    { type: "message_start", message: { model: "claude-opus-5-5", usage: { input_tokens: 7500, output_tokens: 1 } } },
     { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
     { type: "content_block_stop", index: 0 },
     { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
@@ -78,7 +78,7 @@ function answerEvents(obj, stop) {
     { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t.slice(0, half) } },
     { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t.slice(half) } },
     { type: "content_block_stop", index: 1 },
-    { type: "message_delta", delta: { stop_reason: stop || "end_turn" } },
+    { type: "message_delta", delta: { stop_reason: stop || "end_turn" }, usage: { output_tokens: 1000 } },
     { type: "message_stop" }
   ];
 }
@@ -336,6 +336,58 @@ test("shift-click takes every page between the last one clicked and this one, ei
   assert.deepStrictEqual(Core.rangeIds(shown, "a", "gone"), []);
 });
 
+// ---------- what a review cost ----------
+test("the cost of an answer is worked out from the tokens read and written and the model that answered", () => {
+  const u = Core.usageOf(answerEvents(GOOD));
+  assert.deepStrictEqual(u, { input: 7500, output: 1000, model: "claude-opus-5-5" });
+  assert.strictEqual(Core.costOf(u), 0.05);   // 7,500 read at $4 a million is 3 cents; 1,000 written at $20 a million is 2 cents
+  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "claude-opus-4-8" }), 0.0625);
+  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "claude-haiku-5-5-20261001" }), 0.00125);
+  assert.strictEqual(Core.costOf({ input: 7500, output: 1000, model: "something-new" }), 0.05);
+  assert.deepStrictEqual(Core.usageOf([]), { input: 0, output: 0, model: "" });
+  assert.strictEqual(Core.costOf(Core.usageOf([])), 0);
+  const cached = Core.usageOf([{ type: "message_start", message: { usage: { input_tokens: 100, cache_read_input_tokens: 400, output_tokens: 1 } } }, { type: "message_delta", usage: { output_tokens: 50 } }, { type: "message_delta", usage: { output_tokens: 80 } }]);
+  assert.strictEqual(cached.input, 500);
+  assert.strictEqual(cached.output, 80);
+});
+
+test("money is shown in cents under a dollar and dollars above", () => {
+  assert.strictEqual(Core.moneyText(0.05), "5\u00a2");
+  assert.strictEqual(Core.moneyText(0.0321), "3.2\u00a2");
+  assert.strictEqual(Core.moneyText(0.0004), "0.1\u00a2");
+  assert.strictEqual(Core.moneyText(0.37), "37\u00a2");
+  assert.strictEqual(Core.moneyText(1.239), "$1.24");
+  assert.strictEqual(Core.moneyText(0), "0\u00a2");
+});
+
+test("a review remembers what it cost, a watched-page review too, and an old review without a cost shows nothing", async () => {
+  const pages = {};
+  const paid = { summary: "S", points: [], changed: "c", cost: 0.05, usage: { input: 7500, output: 1000 } };
+  const r = await Core.review(pages, { url: "https://example.com/c", title: "C", text: LONG }, async () => paid, 1);
+  assert.strictEqual(r.page.reviews[0].cost, 0.05);
+  assert.strictEqual(Core.costLine(r.page.reviews[0]), "This review cost about 5\u00a2 (7,500 tokens read, 1,000 written).");
+  assert.strictEqual(Core.costLine(sample().p1.reviews[0]), "");
+  const w = watched();
+  await Core.checkWatched(w.p1, Core.htmlToText(HTML.replace("50", "25")), async () => paid, 9);
+  assert.strictEqual(w.p1.reviews[0].cost, 0.05);
+  const back = Core.readBackup(Core.makeBackup(pages, 2));
+  assert.strictEqual(back[r.page.id].reviews[0].cost, 0.05);
+  assert.strictEqual(back[r.page.id].reviews[0].tin, 7500);
+});
+
+test("the running total adds up by month and overall", () => {
+  const nov = new Date(2026, 10, 30, 12).getTime(), dec = new Date(2026, 11, 14, 12).getTime();
+  assert.ok(/No reviews have been costed yet/.test(Core.spendText(null, dec)));
+  let s = Core.addSpend(null, 0.05, nov);
+  s = Core.addSpend(s, 0.10, dec);
+  s = Core.addSpend(s, 0.30, dec);
+  assert.strictEqual(s.n, 3);
+  assert.ok(Math.abs(s.usd - 0.45) < 1e-9);
+  assert.strictEqual(s.months["2026-12"].n, 2);
+  assert.strictEqual(Core.spendText(s, dec), "This month: about 40\u00a2 for 2 reviews. Since November 30, 2026: about 45\u00a2 for 3 reviews, an average of 15\u00a2 each.");
+  assert.ok(/This month: about 0\u00a2 for 0 reviews/.test(Core.spendText(s, new Date(2027, 0, 2).getTime())));
+});
+
 // ---------- watching pages for changes ----------
 const HTML = "<html><head><title>Made-up &amp; Bulletin</title><style>p{color:red}</style><script>var x = '<p>not text</p>' + 12345;</script></head>" +
   "<body><!-- a comment --><h1>Bracket&nbsp;inspection</h1><p>Inspect every <b>50</b> hours.</p><ul><li>Torque 25 in-lb</li><li>Use part 123&#45;456</li></ul>" +
@@ -554,6 +606,9 @@ test("hotkey on a page: the text goes to Claude with the key, and the summary is
   assert.strictEqual(b.store.status.kind, "good");
   assert.ok(/Kept/.test(b.seen.toasts[b.seen.toasts.length - 1][0]));
   assert.ok(!JSON.stringify(b.store.pages).includes("sk-ant"));
+  assert.strictEqual(kept[0].reviews[0].cost, 0.05);
+  assert.strictEqual(b.store.spend.n, 1);
+  assert.strictEqual(b.store.spend.usd, 0.05);
 });
 
 test("a page the browser won't let it read, and a refused key, are reported and nothing is filed", async () => {
@@ -603,6 +658,8 @@ test("Firefox version: the timer fetches a watched page signed out, and asks Cla
   assert.strictEqual(c.store.pages.p1.reviews[0].changed, "The interval is now 25 hours.");
   assert.strictEqual(c.store.pages.p1.watch.unseen, true);
   assert.strictEqual(c.store.auto.n, 1);
+  assert.strictEqual(c.store.spend.usd, 0.05);
+  assert.strictEqual(c.store.pages.p1.reviews[0].cost, 0.05);
   assert.strictEqual(c.seen.badge[c.seen.badge.length - 1], "1");
   assert.ok(/1 watched page has changed/.test(c.store.status.text));
 });

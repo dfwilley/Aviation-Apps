@@ -14,6 +14,7 @@ A small add-on for Chrome, Edge or Firefox on the PC. Press a hotkey on any web 
 - **Shift-click** to select quickly: click one page, hold Shift and click another, and every page between them is ticked. Shift-clicking a page starts selecting even if you haven't pressed Select pages.
 - **Your own groups:** open a page and type a name in the Group box (names you already use are offered), or tick several pages and press Put in a group.
 - **Select pages** on the list shows a tick box on every page: tick the ones you want (or search first and press Select all shown), then Put in a group or Delete selected.
+- **What each review cost** is shown under its summary, and Settings shows the total for this month and overall. These are estimates from the amount of text and Anthropic's published prices; the Anthropic Console has the real bill.
 - **My notes** on each page, and a backup file you can save and restore.
 
 ## What it needs

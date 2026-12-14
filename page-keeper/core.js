@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.6";
+  var VERSION = "1.7";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -136,6 +136,78 @@
     };
   }
 
+  // ---------- what a review cost ----------
+  // Anthropic's published prices in US dollars per million tokens, [reading, writing], as of December 14, 2026.
+  // (A token is the unit Claude counts text in, roughly three quarters of a word.) They are not looked up live,
+  // so the figures shown are estimates; the Anthropic Console has the real bill.
+  var PRICES_DATE = "December 14, 2026";
+  var PRICES = {
+    "claude-fable-5-2": [8, 40], "claude-opus-5-5": [4, 20], "claude-opus-5": [5, 25], "claude-opus-4-8": [5, 25], "claude-opus-4-7": [5, 25],
+    "claude-sonnet-5-5": [2, 10], "claude-sonnet-5": [2, 10], "claude-haiku-5-5": [0.1, 0.5]
+  };
+
+  // Pick the token counts and the model out of the answer's events. The counts come more than once; the last ones are final.
+  function usageOf(events) {
+    var u = { input: 0, output: 0, model: "" };
+    function take(x) {
+      if (!x) return;
+      var inn = (Number(x.input_tokens) || 0) + (Number(x.cache_creation_input_tokens) || 0) + (Number(x.cache_read_input_tokens) || 0);
+      if (inn) u.input = inn;
+      if (Number(x.output_tokens)) u.output = Number(x.output_tokens);
+    }
+    (events || []).forEach(function (ev) {
+      if (!ev) return;
+      if (ev.type === "message_start" && ev.message) { if (ev.message.model) u.model = String(ev.message.model); take(ev.message.usage); }
+      else if (ev.type === "message_delta") take(ev.usage);
+    });
+    return u;
+  }
+
+  // Dollars for one answer. A model not in the list is priced as the usual one.
+  function costOf(u) {
+    // The longest name that fits wins, so "claude-opus-5-5" is not mistaken for "claude-opus-5".
+    var price = PRICES[MODEL], best = 0;
+    Object.keys(PRICES).forEach(function (m) {
+      if (u && u.model && (u.model === m || u.model.indexOf(m + "-") === 0) && m.length > best) { best = m.length; price = PRICES[m]; }
+    });
+    if (!u) return 0;
+    return (u.input * price[0] + u.output * price[1]) / 1e6;
+  }
+
+  // "3.2¢" under a dollar, "$1.24" from there up.
+  function moneyText(usd) {
+    if (!(usd > 0)) return "0¢";
+    if (usd < 0.995) { var c = usd * 100; return (c < 10 ? (Math.round(c * 10) / 10 || 0.1) : Math.round(c)) + "\u00a2"; }
+    return "$" + usd.toFixed(2);
+  }
+
+  function costLine(r) {
+    if (!r || !(r.cost > 0)) return "";
+    return "This review cost about " + moneyText(r.cost) + " (" + (r.tin || 0).toLocaleString("en-US") + " tokens read, " + (r.tout || 0).toLocaleString("en-US") + " written).";
+  }
+
+  // The running total: all time and by month. Every answer from Claude is added, including a watched-page check that found nothing worth flagging.
+  function addSpend(spend, usd, now) {
+    var s = spend && typeof spend === "object" ? spend : {};
+    var d = new Date(now), key = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+    var months = Object.assign({}, s.months), m = months[key] || { usd: 0, n: 0 };
+    months[key] = { usd: m.usd + usd, n: m.n + 1 };
+    return { usd: (s.usd || 0) + usd, n: (s.n || 0) + 1, since: s.since || now, months: months };
+  }
+
+  function spendText(spend, now) {
+    if (!spend || !spend.n) return "No reviews have been costed yet. Each new review shows its cost beside its summary.";
+    var d = new Date(now), key = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2), m = (spend.months || {})[key] || { usd: 0, n: 0 };
+    var count = function (n) { return n + (n === 1 ? " review" : " reviews"); };
+    return "This month: about " + moneyText(m.usd) + " for " + count(m.n) + ". Since " + dateText(spend.since) + ": about " + moneyText(spend.usd) + " for " + count(spend.n) +
+      ", an average of " + moneyText(spend.usd / spend.n) + " each.";
+  }
+
+  // The cost parts of an answer, to store on a review.
+  function costFields(a) {
+    return a && a.cost > 0 ? { cost: a.cost, tin: (a.usage && a.usage.input) || 0, tout: (a.usage && a.usage.output) || 0 } : {};
+  }
+
   // Plain words for a refused request.
   function errorText(status, body) {
     var msg = body && body.error && body.error.message ? String(body.error.message) : "";
@@ -175,7 +247,7 @@
     }
     var previous = page && !cap.selection && !page.selection ? page.reviews[0] : null;
     var a = await ask(buildRequest(cap, previous));
-    var rev = { at: now, summary: a.summary, points: a.points, changed: previous ? a.changed : "", chars: cap.text.length, truncated: cap.truncated, selection: cap.selection };
+    var rev = Object.assign({ at: now, summary: a.summary, points: a.points, changed: previous ? a.changed : "", chars: cap.text.length, truncated: cap.truncated, selection: cap.selection }, costFields(a));
     var outcome = "new";
     if (!page) {
       page = { id: "p" + now.toString(36) + Math.floor(Math.random() * 1e6).toString(36), url: normUrl(cap.url), first: now, note: "", reviews: [] };
@@ -236,7 +308,8 @@
       if (!p || typeof p.url !== "string" || !/^https?:\/\//i.test(p.url) || !Array.isArray(p.reviews) || !p.reviews.length) return;
       var reviews = p.reviews.filter(function (r) { return r && typeof r.summary === "string" && typeof r.at === "number"; }).map(function (r) {
         return { at: r.at, summary: r.summary, points: (Array.isArray(r.points) ? r.points : []).filter(function (x) { return typeof x === "string"; }),
-          changed: typeof r.changed === "string" ? r.changed : "", chars: Number(r.chars) || 0, truncated: !!r.truncated, selection: !!r.selection, auto: !!r.auto };
+          changed: typeof r.changed === "string" ? r.changed : "", chars: Number(r.chars) || 0, truncated: !!r.truncated, selection: !!r.selection, auto: !!r.auto,
+          cost: r.cost > 0 && r.cost < 1000 ? Number(r.cost) : 0, tin: Math.max(0, Math.floor(Number(r.tin) || 0)), tout: Math.max(0, Math.floor(Number(r.tout) || 0)) };
       }).slice(0, KEEP_REVIEWS);
       if (!reviews.length) return;
       var key = /^p[a-z0-9]+$/.test(id) ? id : "p" + Object.keys(out).length + "x";
@@ -420,7 +493,7 @@
     var a = await ask(buildRequest({ url: page.url, title: page.title, text: c.text, truncated: c.truncated, selection: false, auto: true }, page.reviews[0]));
     w.text = c.text; w.checked = now; w.error = "";
     if (!a.changed) return "same";
-    page.reviews.unshift({ at: now, summary: a.summary, points: a.points, changed: a.changed, chars: c.text.length, truncated: c.truncated, selection: false, auto: true });
+    page.reviews.unshift(Object.assign({ at: now, summary: a.summary, points: a.points, changed: a.changed, chars: c.text.length, truncated: c.truncated, selection: false, auto: true }, costFields(a)));
     page.reviews = page.reviews.slice(0, KEEP_REVIEWS);
     w.unseen = true;
     return "changed";
@@ -452,7 +525,8 @@
   var api = { VERSION: VERSION, MODEL: MODEL, API_URL: API_URL, MAX_CHARS: MAX_CHARS, KEEP_REVIEWS: KEEP_REVIEWS, SCHEMA: SCHEMA,
     normUrl: normUrl, site: site, cleanText: cleanText, clip: clip, prepare: prepare, buildRequest: buildRequest, headers: headers,
     parseSSE: parseSSE, collect: collect, readAnswer: readAnswer, errorText: errorText, findByUrl: findByUrl, review: review,
-    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, WATCH_EVERY: WATCH_EVERY, AUTO_CAP: AUTO_CAP, watchMs: watchMs, htmlToText: htmlToText, watchDue: watchDue,
+    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, PRICES: PRICES, PRICES_DATE: PRICES_DATE, usageOf: usageOf, costOf: costOf, moneyText: moneyText, costLine: costLine,
+    addSpend: addSpend, spendText: spendText, WATCH_EVERY: WATCH_EVERY, AUTO_CAP: AUTO_CAP, watchMs: watchMs, htmlToText: htmlToText, watchDue: watchDue,
     autoAllowed: autoAllowed, startWatch: startWatch, checkWatched: checkWatched, unseenCount: unseenCount, originPattern: originPattern, SORTS: SORTS, GROUPS: GROUPS, cleanGroup: cleanGroup, groupNames: groupNames,
     setGroup: setGroup, showKey: showKey, showChoices: showChoices, filterShow: filterShow, rangeIds: rangeIds, sortFound: sortFound, groupFound: groupFound, dateText: dateText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
