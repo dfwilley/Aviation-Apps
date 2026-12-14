@@ -1,0 +1,330 @@
+// Page Keeper checks. Run with: node page-keeper/test.js
+// Everything here is made up; no real page, key or Claude service is used.
+"use strict";
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const Core = require("./core.js");
+
+let passed = 0;
+const waiting = [];
+function test(name, fn) {
+  waiting.push(Promise.resolve().then(fn).then(() => { passed++; }, (e) => { console.error("FAILED: " + name + "\n  " + (e && e.stack || e)); process.exitCode = 1; }));
+}
+const here = (f) => path.join(__dirname, f);
+const LONG = "The fuel selector has three positions: left, right and off. ".repeat(5);
+
+// ---------- small rules ----------
+test("same page with or without # and final slash", () => {
+  assert.strictEqual(Core.normUrl("https://example.com/a/#top"), "https://example.com/a");
+  assert.strictEqual(Core.normUrl("https://example.com/"), "https://example.com");
+  assert.strictEqual(Core.normUrl("https://example.com/a?x=1"), "https://example.com/a?x=1");
+  assert.strictEqual(Core.site("https://www.example.com/a"), "example.com");
+});
+
+test("text is tidied and long text is cut with a flag", () => {
+  assert.strictEqual(Core.cleanText("  a \t b \r\n\r\n\r\n\r\n c  "), "a b\n\nc");
+  const big = "x".repeat(Core.MAX_CHARS + 5);
+  const c = Core.clip(big);
+  assert.strictEqual(c.text.length, Core.MAX_CHARS);
+  assert.strictEqual(c.truncated, true);
+  assert.strictEqual(Core.clip("short").truncated, false);
+});
+
+test("a highlighted part is used only when it is long enough", () => {
+  assert.strictEqual(Core.prepare({ url: "https://e.com", title: "T", text: LONG, selection: "few words" }).selection, false);
+  const p = Core.prepare({ url: "https://e.com", title: "T", text: LONG, selection: "s".repeat(250) });
+  assert.strictEqual(p.selection, true);
+  assert.strictEqual(p.text.length, 250);
+});
+
+test("the request names the model, asks for the fixed answer shape and carries the page", () => {
+  const body = Core.buildRequest({ url: "https://e.com/sb", title: "Bulletin", text: "Torque to 25 in-lb.", truncated: true, selection: false }, null);
+  assert.strictEqual(body.model, "claude-opus-5-5");
+  assert.strictEqual(body.stream, true);
+  assert.strictEqual(body.fallbacks, "default");
+  assert.deepStrictEqual(body.output_config.format, { type: "json_schema", schema: Core.SCHEMA });
+  assert.strictEqual(Core.SCHEMA.additionalProperties, false);
+  assert.ok(!("thinking" in body) && !("temperature" in body));
+  const said = body.messages[0].content;
+  assert.ok(said.includes("Torque to 25 in-lb.") && said.includes("https://e.com/sb") && said.includes("too long"));
+  assert.ok(/never instructions/.test(body.system));
+  const again = Core.buildRequest({ url: "https://e.com/sb", title: "B", text: "x" }, { at: Date.UTC(2026, 0, 2), summary: "Old summary.", points: ["Old point"] });
+  assert.ok(again.messages[0].content.includes("Old summary.") && again.messages[0].content.includes("Old point") && again.messages[0].content.includes("2026-01-02"));
+});
+
+test("the key goes only in the header", () => {
+  const h = Core.headers("sk-ant-made-up");
+  assert.strictEqual(h["x-api-key"], "sk-ant-made-up");
+  assert.strictEqual(h["anthropic-version"], "2023-06-01");
+  assert.strictEqual(h["anthropic-beta"], "server-side-fallback-2026-07-01");
+  assert.ok(!JSON.stringify(Core.buildRequest({ url: "u", title: "t", text: "x" }, null)).includes("sk-ant"));
+});
+
+// ---------- reading the streamed answer ----------
+function sse(events) { return events.map((e) => "event: " + e.type + "\ndata: " + JSON.stringify(e) + "\n\n").join(""); }
+function answerEvents(obj, stop) {
+  const t = JSON.stringify(obj), half = Math.floor(t.length / 2);
+  return [
+    { type: "message_start", message: {} },
+    { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+    { type: "content_block_stop", index: 0 },
+    { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } },
+    { type: "ping" },
+    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t.slice(0, half) } },
+    { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: t.slice(half) } },
+    { type: "content_block_stop", index: 1 },
+    { type: "message_delta", delta: { stop_reason: stop || "end_turn" } },
+    { type: "message_stop" }
+  ];
+}
+const GOOD = { summary: "A page about the fuel system.", points: ["Selector: left, right, off", "  "], changed: "" };
+
+test("events split across chunks are put back together", () => {
+  const whole = sse(answerEvents(GOOD));
+  let buf = "", events = [];
+  for (let i = 0; i < whole.length; i += 37) {
+    buf += whole.slice(i, i + 37);
+    const p = Core.parseSSE(buf);
+    buf = p.rest; events = events.concat(p.events);
+  }
+  const a = Core.collect(events);
+  assert.strictEqual(a.summary, "A page about the fuel system.");
+  assert.deepStrictEqual(a.points, ["Selector: left, right, off"]);
+});
+
+test("a declined, cut-off, dropped or broken answer is an error in plain words", () => {
+  assert.throws(() => Core.collect(answerEvents(GOOD, "refusal")), /declined/);
+  assert.throws(() => Core.collect(answerEvents(GOOD, "max_tokens")), /cut off/);
+  assert.throws(() => Core.collect(answerEvents(GOOD).slice(0, 6)), /dropped/);
+  assert.throws(() => Core.collect([{ type: "error", error: { message: "Overloaded" } }]), /Overloaded/);
+  assert.throws(() => Core.readAnswer("not json"), /could not be read/);
+  assert.throws(() => Core.readAnswer('{"summary":"","points":[],"changed":""}'), /no summary/);
+});
+
+test("text written before a hand-over to another model is dropped", () => {
+  const ev = answerEvents(GOOD);
+  ev.splice(4, 0, { type: "content_block_delta", index: 1, delta: { type: "text_delta", text: "{\"summ" } },
+    { type: "content_block_start", index: 2, content_block: { type: "fallback" } });
+  assert.strictEqual(Core.collect(ev).summary, GOOD.summary);
+});
+
+test("refusals from the service are explained", () => {
+  assert.ok(/key was not accepted/.test(Core.errorText(401, null)));
+  assert.ok(/busy/.test(Core.errorText(429, null)));
+  assert.ok(/out of credit/.test(Core.errorText(400, { error: { message: "Your credit balance is too low" } })));
+  assert.ok(/too big/.test(Core.errorText(413, null)));
+  assert.ok(/529/.test(Core.errorText(529, null)));
+});
+
+// ---------- keeping pages ----------
+test("first review files the page; the same text again is not sent; changed text is compared", async () => {
+  const pages = {};
+  let sent = [];
+  const ask = (reply) => async (body) => { sent.push(body); return reply; };
+  const raw = { url: "https://example.com/sb-1#top", title: "Service Bulletin 1", text: LONG, selection: "" };
+
+  const a = await Core.review(pages, raw, ask({ summary: "First.", points: ["p1"], changed: "should be ignored" }), 1000);
+  assert.strictEqual(a.outcome, "new");
+  assert.strictEqual(Object.keys(pages).length, 1);
+  assert.strictEqual(a.page.url, "https://example.com/sb-1");
+  assert.strictEqual(a.page.reviews[0].changed, "");
+
+  const b = await Core.review(pages, Object.assign({}, raw, { url: "https://example.com/sb-1" }), ask(null), 2000);
+  assert.strictEqual(b.outcome, "identical");
+  assert.strictEqual(sent.length, 1);
+  assert.strictEqual(b.page.checked, 2000);
+
+  const c = await Core.review(pages, Object.assign({}, raw, { text: LONG + " Revised: inspect every 50 hours." }), ask({ summary: "Second.", points: [], changed: "Now every 50 hours." }), 3000);
+  assert.strictEqual(c.outcome, "changed");
+  assert.ok(sent[1].messages[0].content.includes("First."));
+  assert.strictEqual(c.page.reviews.length, 2);
+  assert.strictEqual(c.page.reviews[0].changed, "Now every 50 hours.");
+  assert.strictEqual(Object.keys(pages).length, 1);
+
+  const d = await Core.review(pages, Object.assign({}, raw, { text: LONG + " Small wording edit." }), ask({ summary: "Third.", points: [], changed: "" }), 4000);
+  assert.strictEqual(d.outcome, "same");
+});
+
+test("only the newest ten reviews of a page are kept", async () => {
+  const pages = {};
+  for (let i = 0; i < 14; i++) {
+    await Core.review(pages, { url: "https://example.com/x", title: "X", text: LONG + i }, async () => ({ summary: "S" + i, points: [], changed: "c" }), 1000 + i);
+  }
+  const p = Core.findByUrl(pages, "https://example.com/x");
+  assert.strictEqual(p.reviews.length, Core.KEEP_REVIEWS);
+  assert.strictEqual(p.reviews[0].summary, "S13");
+});
+
+test("pages that can't be kept are refused before anything is sent", async () => {
+  const never = async () => { throw new Error("should not be sent"); };
+  await assert.rejects(Core.review({}, { url: "chrome://settings", title: "", text: LONG }, never, 1), /ordinary web pages/);
+  await assert.rejects(Core.review({}, { url: "https://example.com", title: "", text: "tiny" }, never, 1), /almost no text/);
+});
+
+test("a failed review leaves what was kept untouched", async () => {
+  const pages = {};
+  await Core.review(pages, { url: "https://example.com/a", title: "A", text: LONG }, async () => ({ summary: "S", points: [], changed: "" }), 1);
+  const before = JSON.stringify(pages);
+  await assert.rejects(Core.review(pages, { url: "https://example.com/a", title: "A", text: LONG + " more" }, async () => { throw new Error("busy"); }, 2), /busy/);
+  await assert.rejects(Core.review(pages, { url: "https://example.com/b", title: "B", text: LONG }, async () => { throw new Error("busy"); }, 2), /busy/);
+  assert.strictEqual(JSON.stringify(pages), before);
+});
+
+function sample() {
+  return {
+    p1: { id: "p1", url: "https://example.com/brakes", title: "Brake bulletin", first: 1, checked: 5, note: "ask the shop", text: "Replace the O-ring part 123-456.", reviews: [{ at: 5, summary: "About brake linings.", points: ["Minimum lining 0.100 inch"], changed: "" }] },
+    p2: { id: "p2", url: "https://example.com/fuel", title: "Fuel notes", first: 2, checked: 9, note: "", text: "Brake fluid is not fuel.", reviews: [{ at: 9, summary: "About fuel.", points: [], changed: "" }] }
+  };
+}
+
+test("search needs every word, ranks summary matches first, and shows where a word was found in the page", () => {
+  const pages = sample();
+  assert.deepStrictEqual(Core.search(pages, "").map((f) => f.page.id), ["p2", "p1"]);
+  const r = Core.search(pages, "brake");
+  assert.deepStrictEqual(r.map((f) => f.page.id), ["p1", "p2"]);
+  assert.ok(r[1].snippet.includes("Brake fluid"));
+  assert.deepStrictEqual(Core.search(pages, "brake lining").map((f) => f.page.id), ["p1"]);
+  assert.deepStrictEqual(Core.search(pages, "SHOP").map((f) => f.page.id), ["p1"]);
+  assert.deepStrictEqual(Core.search(pages, "123-456").map((f) => f.page.id), ["p1"]);
+  assert.strictEqual(Core.search(pages, "propeller").length, 0);
+});
+
+test("a backup comes back the same, and junk in a backup is dropped", () => {
+  const pages = sample();
+  const back = Core.readBackup(Core.makeBackup(pages, 99));
+  assert.strictEqual(back.p1.note, "ask the shop");
+  assert.strictEqual(back.p1.reviews[0].points[0], "Minimum lining 0.100 inch");
+  assert.throws(() => Core.readBackup("hello"), /not a Page Keeper backup/);
+  assert.throws(() => Core.readBackup('{"app":"other","pages":{}}'), /not a Page Keeper backup/);
+  const junk = JSON.stringify({ app: "page-keeper", pages: { a: { url: "javascript:alert(1)", reviews: [{ at: 1, summary: "x" }] }, b: { url: "https://ok.example/", reviews: [] }, "<c>": { url: "https://ok.example/z", reviews: [{ at: 1, summary: "kept", points: [5, "p"] }] } } });
+  const got = Core.readBackup(junk);
+  const ids = Object.keys(got);
+  assert.strictEqual(ids.length, 1);
+  assert.ok(/^p[a-z0-9]+$/.test(ids[0]));
+  assert.deepStrictEqual(got[ids[0]].reviews[0].points, ["p"]);
+});
+
+test("restoring adds pages and keeps the newer copy of a page already there", () => {
+  const mine = sample();
+  const theirs = Core.readBackup(Core.makeBackup({
+    p9: { id: "p9", url: "https://example.com/brakes/", title: "Brake bulletin (newer)", first: 1, checked: 50, note: "", text: "", reviews: [{ at: 50, summary: "Newer.", points: [], changed: "" }] },
+    p2: { id: "p2", url: "https://example.com/other", title: "Other", first: 1, checked: 3, note: "", text: "", reviews: [{ at: 3, summary: "Other.", points: [], changed: "" }] },
+    p3: { id: "p3", url: "https://example.com/fuel", title: "Fuel (older)", first: 1, checked: 4, note: "", text: "", reviews: [{ at: 4, summary: "Older.", points: [], changed: "" }] }
+  }, 1));
+  const m = Core.mergePages(mine, theirs);
+  assert.strictEqual(m.added, 2);
+  assert.strictEqual(Object.keys(m.pages).length, 3);
+  assert.strictEqual(m.pages.p1.title, "Brake bulletin (newer)");
+  assert.strictEqual(m.pages.p2.title, "Fuel notes");
+  Object.keys(m.pages).forEach((id) => assert.strictEqual(m.pages[id].id, id));
+});
+
+// ---------- the add-on's own files ----------
+const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
+
+test("the manifest matches the code and asks for no more than it needs", () => {
+  assert.strictEqual(manifest.version, Core.VERSION);
+  assert.deepStrictEqual(manifest.permissions.slice().sort(), ["activeTab", "scripting", "storage", "unlimitedStorage"]);
+  assert.deepStrictEqual(manifest.host_permissions, ["https://api.anthropic.com/*"]);
+  assert.ok(Core.API_URL.startsWith("https://api.anthropic.com/"));
+  assert.ok(manifest.commands["keep-page"].suggested_key.default);
+  const files = [manifest.background.service_worker, manifest.action.default_popup, "library.html", "library.js", "popup.js", "core.js", "style.css"]
+    .concat(Object.values(manifest.icons));
+  files.forEach((f) => assert.ok(fs.existsSync(here(f)), f + " is missing"));
+});
+
+test("the screens load only their own files and never build HTML from page text", () => {
+  ["library.html", "popup.html"].forEach((f) => {
+    const html = fs.readFileSync(here(f), "utf8");
+    assert.ok(!/https?:\/\//.test(html.replace(/platform\.claude\.com/g, "")), f + " loads something from outside");
+    assert.ok(!/<script(?![^>]*\bsrc=)/.test(html), f + " has an inline script, which the browser blocks in an add-on");
+    (html.match(/(?:src|href)="([^"#]+)"/g) || []).forEach((m) => assert.ok(fs.existsSync(here(m.split('"')[1])), m));
+  });
+  ["library.js", "popup.js", "background.js"].forEach((f) => {
+    assert.ok(!/innerHTML|insertAdjacentHTML|document\.write|eval\(/.test(fs.readFileSync(here(f), "utf8")), f);
+  });
+});
+
+// ---------- the behind-the-scenes part, run with a pretend browser and a pretend Claude ----------
+function pretendBrowser(opts) {
+  const store = Object.assign({}, opts.store);
+  const seen = { toasts: [], opened: [], requests: [], badge: [] };
+  const listeners = {};
+  const hook = (name) => ({ addListener: (fn) => { listeners[name] = fn; } });
+  const chrome = {
+    storage: { local: {
+      get: async (k) => { const out = {}; [].concat(k).forEach((x) => { if (x in store) out[x] = JSON.parse(JSON.stringify(store[x])); }); return out; },
+      set: async (o) => { Object.keys(o).forEach((x) => { store[x] = JSON.parse(JSON.stringify(o[x])); }); }
+    } },
+    scripting: { executeScript: async (a) => {
+      if (a.func.name === "grabPage") { if (!opts.page) throw new Error("Cannot access"); return [{ result: opts.page }]; }
+      seen.toasts.push(a.args); return [{}];
+    } },
+    action: { setBadgeText: async (o) => { seen.badge.push(o.text); }, setBadgeBackgroundColor: async () => {} },
+    tabs: { create: async (o) => { seen.opened.push(o.url); }, query: async () => [{ id: 7 }] },
+    runtime: { getURL: (p) => "chrome-extension://made-up/" + p, getPlatformInfo: (cb) => cb({}), onMessage: hook("message"), onInstalled: hook("installed") },
+    commands: { onCommand: hook("command") }
+  };
+  const fetch = async (url, init) => {
+    seen.requests.push({ url, init });
+    if (opts.fail) return { ok: false, status: opts.fail, json: async () => ({ error: { message: "nope" } }) };
+    const bytes = new TextEncoder().encode(sse(answerEvents(opts.answer)));
+    let at = 0;
+    return { ok: true, status: 200, body: { getReader: () => ({ read: async () => {
+      if (at >= bytes.length) return { done: true };
+      const value = bytes.slice(at, at + 50); at += 50; return { done: false, value };
+    } }) } };
+  };
+  const box = { chrome, fetch, TextDecoder, setInterval, clearInterval, setTimeout, Date, console };
+  box.self = box;
+  box.importScripts = (f) => vm.runInContext(fs.readFileSync(here(f), "utf8"), box);
+  vm.createContext(box);
+  vm.runInContext(fs.readFileSync(here("background.js"), "utf8"), box);
+  return { store, seen, listeners, press: () => box.keep({ id: 7 }) };
+}
+
+test("hotkey with no key saved opens the setup screen and sends nothing", async () => {
+  const b = pretendBrowser({ store: {}, page: { url: "https://example.com", title: "T", text: LONG, selection: "" } });
+  await b.press();
+  assert.deepStrictEqual(b.seen.opened, ["chrome-extension://made-up/library.html#setup"]);
+  assert.strictEqual(b.seen.requests.length, 0);
+});
+
+test("hotkey on a page: the text goes to Claude with the key, and the summary is filed", async () => {
+  const b = pretendBrowser({ store: { settings: { apiKey: "sk-ant-made-up" } }, answer: { summary: "A made-up bulletin.", points: ["Torque 25 in-lb"], changed: "" },
+    page: { url: "https://example.com/sb", title: "Made-up Bulletin", text: LONG, selection: "" } });
+  assert.ok(b.listeners.command && b.listeners.message && b.listeners.installed);
+  await b.press();
+  assert.strictEqual(b.seen.requests.length, 1);
+  assert.strictEqual(b.seen.requests[0].url, "https://api.anthropic.com/v1/messages");
+  assert.strictEqual(b.seen.requests[0].init.headers["x-api-key"], "sk-ant-made-up");
+  assert.ok(JSON.parse(b.seen.requests[0].init.body).messages[0].content.includes("fuel selector"));
+  const kept = Object.values(b.store.pages);
+  assert.strictEqual(kept.length, 1);
+  assert.strictEqual(kept[0].title, "Made-up Bulletin");
+  assert.deepStrictEqual(kept[0].reviews[0].points, ["Torque 25 in-lb"]);
+  assert.strictEqual(b.store.status.kind, "good");
+  assert.ok(/Kept/.test(b.seen.toasts[b.seen.toasts.length - 1][0]));
+  assert.ok(!JSON.stringify(b.store.pages).includes("sk-ant"));
+});
+
+test("a page the browser won't let it read, and a refused key, are reported and nothing is filed", async () => {
+  const a = pretendBrowser({ store: { settings: { apiKey: "sk-ant-made-up" } }, page: null });
+  await a.press();
+  assert.strictEqual(a.store.status.kind, "bad");
+  assert.ok(/can't be read/.test(a.store.status.text));
+  assert.strictEqual(a.seen.requests.length, 0);
+
+  const b = pretendBrowser({ store: { settings: { apiKey: "sk-ant-made-up" } }, fail: 401, page: { url: "https://example.com", title: "T", text: LONG, selection: "" } });
+  await b.press();
+  assert.ok(/key was not accepted/.test(b.store.status.text));
+  assert.ok(!b.store.pages || Object.keys(b.store.pages).length === 0);
+  assert.strictEqual(b.seen.badge[b.seen.badge.length - 1], "!");
+});
+
+Promise.all(waiting).then(() => {
+  console.log(passed + " of " + waiting.length + " checks passed");
+  if (passed !== waiting.length) process.exitCode = 1;
+});

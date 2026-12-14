@@ -1,0 +1,45 @@
+# Page Keeper
+
+A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and Claude reviews the page, then Page Keeper keeps a summary and the facts worth remembering so you can find them later.
+
+## What it does
+
+- **Hotkey: Alt+Shift+K** (you can change it). Press it on a web page. A small message in the corner says Claude is reading, then that the page was kept. The button in the toolbar does the same thing.
+- **Highlight first** to keep only part of a page (at least a couple of sentences).
+- **Open my kept pages** (from the toolbar button) lists everything, newest first, with a search box that looks through titles, summaries, your notes and the full text of each page.
+- **Press the hotkey on a page you kept before** and it is reviewed again. If the page reads exactly the same, nothing is sent. If it has changed, Claude says what is different, and the earlier reviews stay (the newest ten).
+- **My notes** on each page, and a backup file you can save and restore.
+
+## What it needs
+
+An Anthropic API key of your own. This is billed by use and is separate from the Claude app subscription: sign in at the Anthropic Console (platform.claude.com), add a little credit and create a key. An ordinary article costs a few cents; a very long page can cost around 40 cents. The setup screen opens by itself the first time.
+
+## Installing it (once)
+
+1. Download [PageKeeper.zip](https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper.zip).
+2. Right-click it, choose **Extract All**, and put the `PageKeeper` folder somewhere it can stay, such as Documents. The browser runs it from that folder, so don't delete it afterwards.
+3. In Chrome go to `chrome://extensions` (in Edge, `edge://extensions`). Switch on **Developer mode**.
+4. Press **Load unpacked** and pick the `PageKeeper` folder (the one with `manifest.json` in it).
+5. The setup screen opens. Paste the API key and press Save.
+
+To update later: download the new zip, replace the files in the same folder, and press the round-arrow button on Page Keeper's card on the extensions page. Kept pages are not lost.
+
+If Alt+Shift+K does nothing, another program is using it. Open Page Keeper and press **Change the hotkey**.
+
+## Privacy
+
+- Kept pages, notes and the API key stay in the browser on that computer.
+- A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page. Nothing else is sent anywhere, and the add-on cannot read a page until you ask.
+- The key is never put in a backup file.
+
+## Limits
+
+- It reads the words on the page. It can't read PDFs shown in the browser's PDF viewer, pictures, or the browser's own pages.
+- A page behind a sign-in is read as you see it, so think before keeping a page with private details on it: its text goes to Claude.
+- Pages longer than 300,000 characters are cut there, and the summary says so.
+- Summaries are written by Claude and can be wrong. Check the page itself before relying on a number.
+- It does not work on the iPhone.
+
+## For whoever works on the code
+
+`core.js` holds the rules and runs in Node; `background.js` waits for the hotkey; `library.html` and `library.js` are the kept-pages screen. Run `node page-keeper/test.js` (made-up pages and a pretend Claude). `VERSION` in `core.js` must match `version` in `manifest.json`.

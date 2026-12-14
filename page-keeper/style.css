@@ -1,0 +1,33 @@
+:root { color-scheme: light dark; --blue: #1f5fa8; --line: rgba(128,128,128,.35); }
+body { font-family: system-ui, "Segoe UI", sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem 3rem; line-height: 1.5; font-size: 16px; }
+body.popup { width: 16rem; margin: 0; padding: .8rem; }
+body.popup h1 { font-size: 1.05rem; margin: 0 0 .6rem; }
+body.popup button { display: block; width: 100%; margin-bottom: .5rem; }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.25rem; margin: 1rem 0 .3rem; }
+h3 { font-size: 1.05rem; margin: 0 0 .4rem; }
+h4 { font-size: .95rem; margin: .8rem 0 .2rem; }
+.k { opacity: .75; font-size: .9rem; font-weight: normal; margin: .2rem 0; }
+button { font: inherit; padding: .45rem .8rem; border-radius: .5rem; border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; margin: .15rem 0; }
+button:hover { border-color: var(--blue); }
+button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+button.danger { color: #b33; margin-top: 1rem; }
+input[type=search], input[type=password], textarea { font: inherit; width: 100%; box-sizing: border-box; padding: .55rem .7rem; border-radius: .5rem; border: 1px solid var(--line); background: transparent; color: inherit; }
+input[type=password] { width: 70%; }
+.card { border: 1px solid var(--line); border-radius: .7rem; padding: .9rem 1rem; margin: .8rem 0; }
+.status { padding: .6rem .9rem; border-radius: .6rem; color: #fff; background: #1f4f8a; }
+.status.bad { background: #a12a2a; }
+.status.good { background: #1d6b3a; }
+.list { list-style: none; padding: 0; margin: 0; }
+.row { display: block; width: 100%; text-align: left; padding: .7rem .9rem; margin: .4rem 0; }
+.row span { display: block; }
+.row .title { font-weight: 600; }
+.row .sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: .2rem; }
+.row .tag, .tag { display: inline-block; margin-left: .5rem; padding: 0 .45rem; border-radius: .4rem; background: #b26a00; color: #fff; font-size: .8rem; }
+.points { padding-left: 1.2rem; margin: .2rem 0; }
+.points li { margin: .25rem 0; }
+.changed { border-left: 4px solid #b26a00; padding-left: .7rem; }
+.addr { word-break: break-all; margin: 0; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
