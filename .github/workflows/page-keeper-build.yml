@@ -29,7 +29,7 @@ jobs:
         run: |
           mkdir -p out/PageKeeper
           cp -r page-keeper/manifest.json page-keeper/*.js page-keeper/*.html page-keeper/*.css page-keeper/icons out/PageKeeper/
-          rm out/PageKeeper/test.js out/PageKeeper/manifest.firefox.json
+          rm out/PageKeeper/test.js
           (cd out && zip -r PageKeeper.zip PageKeeper)
           # Firefox: its own manifest, and the files at the top of the zip, which is how Mozilla wants it for signing.
           cp -r out/PageKeeper out/firefox
