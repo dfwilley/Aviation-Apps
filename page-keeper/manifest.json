@@ -2,15 +2,16 @@
   "manifest_version": 3,
   "name": "Page Keeper",
   "short_name": "Page Keeper",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Press a hotkey and Claude reviews the web page you are on, then keeps a summary and the key points so you can find them later.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvn5uCTDmrVK2P1TAzxya7eqBAXMrytNH9df5FwOxE8Dx2f7IowL2j/jM9WxKkgaIzaSgvC7gXwxNYYTUd4buI3ubHst46BXVOourFX5mxztI+cJ+LyEXgcIUbhcUG4SyaqEtYgnFse1PPO61YQSiGXtSrUUxJxZG53EEe45Ho55D+tr9kMWCav8XYhGQRVQt54zx4ZO4GuqblI9htD/A1n/6EX6+6T88BwVpo30ZLSfXZzeasQFT2d/CtRYyUzwD+LRmcA+pkOOg+EbPEXmha8fUii/Ua4nylnVmkyyy5frlzGZhFAhx+VXMFRi4AO2DcCFTmuWDDm644PSdzTiprQIDAQAB",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/icon16.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
   "action": { "default_title": "Page Keeper", "default_popup": "popup.html", "default_icon": { "16": "icons/icon16.png", "48": "icons/icon48.png" } },
   "background": { "service_worker": "background.js" },
-  "permissions": ["activeTab", "scripting", "storage", "unlimitedStorage"],
+  "permissions": ["activeTab", "alarms", "scripting", "storage", "unlimitedStorage"],
   "host_permissions": ["https://api.anthropic.com/*"],
+  "optional_host_permissions": ["*://*/*"],
   "commands": {
     "keep-page": {
       "suggested_key": { "default": "Alt+Shift+K" },

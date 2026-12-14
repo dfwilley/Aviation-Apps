@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.8";
+  var VERSION = "1.9";
   // Claude Haiku 5.5, the low-cost model (the owner chose it over Claude Opus 5.5 on December 14, 2026, version 1.8).
   var MODEL = "claude-haiku-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
@@ -438,7 +438,7 @@
     return shown.slice(Math.min(a, b), Math.max(a, b) + 1);
   }
 
-  // ---------- watching pages for changes (Firefox version) ----------
+  // ---------- watching pages for changes ----------
   var WATCH_EVERY = { "6h": { name: "Every 6 hours", ms: 6 * 3600e3 }, day: { name: "Once a day", ms: 24 * 3600e3 }, week: { name: "Once a week", ms: 7 * 24 * 3600e3 } };
   // The most reviews Claude is asked for in one day without the hotkey, so a page that changes on every visit can't run up a bill.
   var AUTO_CAP = 20;

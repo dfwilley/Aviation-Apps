@@ -495,8 +495,11 @@ const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
 
 test("the manifest matches the code and asks for no more than it needs", () => {
   assert.strictEqual(manifest.version, Core.VERSION);
-  assert.deepStrictEqual(manifest.permissions.slice().sort(), ["activeTab", "scripting", "storage", "unlimitedStorage"]);
+  assert.deepStrictEqual(manifest.permissions.slice().sort(), ["activeTab", "alarms", "scripting", "storage", "unlimitedStorage"]);
   assert.deepStrictEqual(manifest.host_permissions, ["https://api.anthropic.com/*"]);
+  // Watching pages: no website can be fetched until the owner allows that one site when he ticks Watch.
+  assert.deepStrictEqual(manifest.optional_host_permissions, ["*://*/*"]);
+  assert.ok(!manifest.host_permissions.some((h) => !h.startsWith("https://api.anthropic.com/")));
   assert.ok(Core.API_URL.startsWith("https://api.anthropic.com/"));
   assert.ok(manifest.commands["keep-page"].suggested_key.default);
   const files = [manifest.background.service_worker, manifest.action.default_popup, "library.html", "library.js", "popup.js", "core.js", "style.css"]
@@ -506,13 +509,9 @@ test("the manifest matches the code and asks for no more than it needs", () => {
 
 test("the Firefox manifest says the same as the Chrome and Edge one, apart from what Firefox needs", () => {
   const fx = JSON.parse(fs.readFileSync(here("manifest.firefox.json"), "utf8"));
-  ["manifest_version", "name", "version", "description", "icons", "action", "host_permissions", "commands"].forEach((k) => {
+  ["manifest_version", "name", "version", "description", "icons", "action", "permissions", "host_permissions", "optional_host_permissions", "commands"].forEach((k) => {
     assert.deepStrictEqual(fx[k], manifest[k], k + " differs between the two manifests");
   });
-  // Watching pages is Firefox only: it adds the timer, and the owner allows one site at a time when he ticks Watch.
-  assert.deepStrictEqual(fx.permissions, manifest.permissions.concat("alarms").sort());
-  assert.deepStrictEqual(fx.optional_host_permissions, ["*://*/*"]);
-  assert.ok(!("optional_host_permissions" in manifest) && !manifest.permissions.includes("alarms"));
   assert.deepStrictEqual(fx.background, { scripts: ["core.js", "background.js"] });
   assert.ok(!("key" in fx) && !("minimum_chrome_version" in fx));
   const gecko = fx.browser_specific_settings.gecko;
@@ -564,7 +563,7 @@ function pretendBrowser(opts) {
     runtime: { getURL: (p) => "chrome-extension://made-up/" + p, getPlatformInfo: async () => ({}), onMessage: hook("message"), onInstalled: hook("installed") },
     commands: { onCommand: hook("command") }
   };
-  if (opts.firefox) chrome.alarms = { onAlarm: hook("alarm"), get: async () => null, create: (n, o) => { seen.alarm = o; } };
+  if (opts.timer) chrome.alarms = { onAlarm: hook("alarm"), get: async () => null, create: (n, o) => { seen.alarm = o; } };
   const fetch = async (url, init) => {
     if (!String(url).startsWith("https://api.anthropic.com/")) {
       seen.fetched = (seen.fetched || []).concat({ url, init });
@@ -632,7 +631,7 @@ test("a page the browser won't let it read, and a refused key, are reported and 
   assert.strictEqual(b.seen.badge[b.seen.badge.length - 1], "!");
 });
 
-test("Chrome and Edge version: no timer is set and nothing is ever fetched by itself", async () => {
+test("a browser that gives no timer: nothing is ever fetched by itself", async () => {
   const b = pretendBrowser({ store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() } });
   assert.ok(!b.listeners.alarm && !b.seen.alarm);
   const r = await b.box.watchRun(true);
@@ -640,10 +639,10 @@ test("Chrome and Edge version: no timer is set and nothing is ever fetched by it
   assert.ok(!b.seen.fetched && b.seen.requests.length === 0);
 });
 
-test("Firefox version: the timer fetches a watched page signed out, and asks Claude only when it has changed", async () => {
+test("watching: the timer fetches a watched page signed out, and asks Claude only when it has changed", async () => {
   const url = "https://example.com/brakes";
   const changedHtml = HTML.replace("every <b>50</b> hours", "every <b>25</b> hours");
-  const b = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: HTML } },
+  const b = pretendBrowser({ timer: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: HTML } },
     answer: { summary: "Now every 25 hours.", points: [], changed: "The interval is now 25 hours." } });
   await new Promise((r) => setTimeout(r, 5));
   same(b.seen.alarm, { delayInMinutes: 5, periodInMinutes: 60 });
@@ -657,7 +656,7 @@ test("Firefox version: the timer fetches a watched page signed out, and asks Cla
   r = await b.box.watchRun(false);
   assert.strictEqual(r.tally.checked, 0, "it was only just checked, so the timer leaves it alone");
 
-  const c = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: changedHtml } },
+  const c = pretendBrowser({ timer: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: changedHtml } },
     answer: { summary: "Now every 25 hours.", points: [], changed: "The interval is now 25 hours." } });
   r = await c.box.watchRun(true);
   same(r.tally, { checked: 1, changed: 1, failed: 0, held: 0 });
@@ -671,9 +670,9 @@ test("Firefox version: the timer fetches a watched page signed out, and asks Cla
   assert.ok(/1 watched page has changed/.test(c.store.status.text));
 });
 
-test("Firefox version: a site that is down is noted on the page, and the daily limit holds a change for tomorrow", async () => {
+test("watching: a site that is down is noted on the page, and the daily limit holds a change for tomorrow", async () => {
   const url = "https://example.com/brakes";
-  const down = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { status: 503, html: "" } } });
+  const down = pretendBrowser({ timer: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { status: 503, html: "" } } });
   let r = await down.box.watchRun(true);
   same(r.tally, { checked: 1, changed: 0, failed: 1, held: 0 });
   assert.ok(/error 503/.test(down.store.pages.p1.watch.error));
@@ -681,7 +680,7 @@ test("Firefox version: a site that is down is noted on the page, and the daily l
 
   const d = new Date();
   const full = { day: d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(), n: Core.AUTO_CAP };
-  const held = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, auto: full, pages: watched() },
+  const held = pretendBrowser({ timer: true, store: { settings: { apiKey: "sk-ant-made-up" }, auto: full, pages: watched() },
     sites: { [url]: { html: HTML.replace("50", "25") } }, answer: { summary: "x", points: [], changed: "y" } });
   r = await held.box.watchRun(true);
   same(r.tally, { checked: 1, changed: 0, failed: 0, held: 1 });
@@ -690,9 +689,9 @@ test("Firefox version: a site that is down is noted on the page, and the daily l
   assert.ok(/most allowed in one day/.test(held.store.status.text));
 });
 
-test("Firefox version: ticking Watch fetches the page once; a page with no words is refused", async () => {
+test("watching: ticking Watch fetches the page once; a page with no words is refused", async () => {
   const pages = sample();
-  const b = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages }, sites: { "https://example.com/brakes": { html: HTML }, "https://example.com/fuel": { html: "<div id=app></div>" } } });
+  const b = pretendBrowser({ timer: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages }, sites: { "https://example.com/brakes": { html: HTML }, "https://example.com/fuel": { html: "<div id=app></div>" } } });
   same(await b.box.watchStart("p1"), { ok: true });
   assert.strictEqual(b.store.pages.p1.watch.on, true);
   const no = await b.box.watchStart("p2");

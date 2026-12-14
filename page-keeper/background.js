@@ -115,13 +115,13 @@ async function keep(tab) {
 }
 
 // ---------- watching pages for changes ----------
-// Only in the Firefox version: its manifest asks for "alarms" (a timer) and lets the owner allow one site at a time.
+// The manifest asks for "alarms" (a timer) and lets the owner allow one site at a time (Firefox since 1.6, Chrome and Edge since 1.9).
 // A watched page is fetched by itself, signed out, and compared with how it read last time. Claude is asked
 // only when the words differ.
 var WATCH = !!chrome.alarms;
 
 async function fetchPage(url) {
-  var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 30000);
+  var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 25000);   // Chrome stops a background script whose request has had no answer for 30 seconds
   try {
     var res = await fetch(url, { credentials: "omit", cache: "no-store", redirect: "follow", signal: stop.signal });
     if (!res.ok) throw new Error("The site answered with error " + res.status + ".");

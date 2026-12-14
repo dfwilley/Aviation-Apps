@@ -32,16 +32,9 @@ The wording on Mozilla's pages changes from time to time; the choices to look fo
 
 **Updating later:** in the Developer Hub open Page Keeper, choose to upload a new version, upload the new zip, download the new `.xpi` and install it the same way. Kept pages stay. Mozilla refuses a version number it has already signed, so each update must be a newer version than the last one you uploaded.
 
-## Watching a page for changes (Firefox only)
+## Watching a page for changes
 
-Open a kept page in Page Keeper and tick **Watch this page for changes**. Firefox asks whether Page Keeper may reach that one website; allow it. From then on Page Keeper fetches the page by itself (once a day unless you change it under Settings, Watched pages). When the page's words differ from last time, Claude reviews it and says what changed: the page gets a **Changed** tag, and the Page Keeper button in the toolbar shows how many changed pages you haven't opened yet.
-
-- **Cost:** Claude is asked only when a page's words differ, and each time costs the same as pressing the hotkey. A page that differs a little on every visit (today's date, a counter) is sent each time it is checked, though it is only flagged when Claude says the change matters. At most 20 such reviews are made in one day; the rest wait for the next day.
-- **Firefox must be running** for pages to be checked. Pages due while it was closed are checked a few minutes after it starts.
-- **The page is fetched signed out and without running its scripts.** A page that needs a sign-in, or that builds itself with scripts, can't be watched; Page Keeper says so when you tick the box.
-- **Check watched pages now** under Settings checks them all straight away.
-- A page marked **Watch problem** could not be fetched last time; open it to see why. It is tried again at the next check.
-- Pages kept from a highlighted part can't be watched, and watching is not carried in a backup file (the permission belongs to one browser).
+This works the same as in Chrome and Edge; see the section in [README.md](README.md).
 
 ## Differences from Chrome and Edge
 

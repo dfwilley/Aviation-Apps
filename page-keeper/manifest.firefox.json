@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Page Keeper",
   "short_name": "Page Keeper",
-  "version": "1.8",
+  "version": "1.9",
   "description": "Press a hotkey and Claude reviews the web page you are on, then keeps a summary and the key points so you can find them later.",
   "browser_specific_settings": {
     "gecko": {

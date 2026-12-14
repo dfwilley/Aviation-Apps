@@ -4,7 +4,7 @@
   var Core = self.PKCore;
   var chrome = self.browser || self.chrome;   // Firefox says "browser", Chrome and Edge say "chrome"
   var FIREFOX = /Firefox\//.test(navigator.userAgent);
-  // Watching pages for changes needs the browser's timer, which only the Firefox version asks for.
+  // Watching pages for changes needs the browser's timer.
   var WATCH = !!chrome.alarms;
   var pages = {}, settings = {}, spend = null, openId = null, noteTimer = null;
   // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
@@ -172,13 +172,13 @@
         chrome.storage.local.set({ pages: pages }).then(function () { chrome.runtime.sendMessage({ type: "badge" }).catch(function () {}); });
         return;
       }
-      // Firefox asks the owner whether Page Keeper may fetch this one site. It has to be asked straight from the click.
+      // The browser asks the owner whether Page Keeper may fetch this one site. It has to be asked straight from the click.
       var asked;
       try { asked = chrome.permissions.request({ origins: [Core.originPattern(p.url)] }); } catch (e) { asked = Promise.resolve(false); }
       box.disabled = true;
       said.className = "k"; said.textContent = "Fetching the page once to see how it reads...";
       asked.then(function (ok) {
-        if (!ok) return { ok: false, error: "Firefox was not given permission to fetch this site, so the page is not being watched." };
+        if (!ok) return { ok: false, error: "Page Keeper was not given permission to fetch this site, so the page is not being watched." };
         return chrome.runtime.sendMessage({ type: "watchStart", id: p.id });
       }).then(function (r) {
         if (r && r.ok) return;   // storage has changed, which redraws this card

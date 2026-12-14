@@ -37,14 +37,21 @@ To update later: download the new zip, replace the files in the same folder, and
 
 If Alt+Shift+K does nothing, another program is using it. Open Page Keeper and press **Change the hotkey**.
 
-## Watching pages for changes
+## Watching a page for changes
 
-The Firefox version can check a kept page by itself and have Claude review it when it changes. See [FIREFOX.md](FIREFOX.md).
+Open a kept page in Page Keeper and tick **Watch this page for changes**. The browser asks whether Page Keeper may read that one website; allow it. From then on Page Keeper fetches the page by itself (once a day unless you change it under Settings, Watched pages). When the page's words differ from last time, Claude reviews it and says what changed: the page gets a **Changed** tag, and the Page Keeper button in the toolbar shows how many changed pages you haven't opened yet.
+
+- **Cost:** Claude is asked only when a page's words differ, and each time costs the same as pressing the hotkey. A page that differs a little on every visit (today's date, a counter) is sent each time it is checked, though it is only flagged when Claude says the change matters. At most 20 such reviews are made in one day; the rest wait for the next day.
+- **The browser must be running** for pages to be checked. Pages due while it was closed are checked a few minutes after it starts.
+- **The page is fetched signed out and without running its scripts.** A page that needs a sign-in, or that builds itself with scripts, can't be watched; Page Keeper says so when you tick the box.
+- **Check watched pages now** under Settings checks them all straight away.
+- A page marked **Watch problem** could not be fetched last time; open it to see why. It is tried again at the next check.
+- Pages kept from a highlighted part can't be watched, and watching is not carried in a backup file (the permission belongs to one browser).
 
 ## Privacy
 
 - Kept pages, notes and the API key stay in the browser on that computer.
-- A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, or (Firefox version) when a page you ticked to watch has changed. Nothing else is sent anywhere, and the add-on cannot read a page you are looking at until you ask.
+- A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, or when a page you ticked to watch has changed. Nothing else is sent anywhere, and the add-on cannot read a page you are looking at until you ask.
 - The key is never put in a backup file.
 
 ## Limits
