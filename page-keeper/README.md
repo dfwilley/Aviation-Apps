@@ -9,6 +9,7 @@ A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and 
 - **Open my kept pages** (from the toolbar button) lists everything, newest first, with a search box that looks through titles, summaries, your notes and the full text of each page.
 - **Every different web address is kept as its own page**, even when only the end of the address differs.
 - **Press the hotkey on a page you kept before** (the very same address) and it is reviewed again. If the page reads exactly the same, nothing is sent. If it has changed, Claude says what is different, and the earlier reviews stay (the newest ten).
+- **Select pages to delete** on the list shows a tick box on every page: tick the ones to remove (or search first and press Select all shown), then Delete selected.
 - **My notes** on each page, and a backup file you can save and restore.
 
 ## What it needs

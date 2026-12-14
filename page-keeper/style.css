@@ -1,4 +1,5 @@
 :root { color-scheme: light dark; --blue: #1f5fa8; --line: rgba(128,128,128,.35); }
+[hidden] { display: none !important; }
 body { font-family: system-ui, "Segoe UI", sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem 3rem; line-height: 1.5; font-size: 16px; }
 body.popup { width: 16rem; margin: 0; padding: .8rem; }
 body.popup h1 { font-size: 1.05rem; margin: 0 0 .6rem; }
@@ -31,3 +32,12 @@ input[type=password] { width: 70%; }
 details { margin: 1rem 0; }
 summary { cursor: pointer; font-weight: 600; }
 footer { margin-top: 2.5rem; border-top: 1px solid var(--line); }
+.bar { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; justify-content: space-between; }
+.pickbar { justify-content: flex-start; position: sticky; top: 0; z-index: 2; background: Canvas; padding: .4rem 0; border-bottom: 1px solid var(--line); }
+.pickbar span { font-weight: 600; margin-right: auto; }
+.pickbar button.danger { margin-top: .15rem; }
+button:disabled { opacity: .45; cursor: default; }
+.row.picking { display: flex; gap: .8rem; align-items: flex-start; }
+.row.picking input { width: 1.15rem; height: 1.15rem; margin: .25rem 0 0; flex: none; pointer-events: none; accent-color: var(--blue); }
+.row.picked { border-color: var(--blue); background: rgba(31,95,168,.12); }
+.row .words { min-width: 0; flex: 1; }

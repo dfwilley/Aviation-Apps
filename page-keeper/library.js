@@ -3,6 +3,8 @@
   "use strict";
   var Core = self.PKCore;
   var pages = {}, settings = {}, openId = null, noteTimer = null;
+  // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
+  var picking = false, picked = {}, shown = [];
   var $ = function (id) { return document.getElementById(id); };
 
   // Make an element; text always goes in as text, never as HTML, because it comes from web pages.
@@ -49,19 +51,46 @@
     $("empty").hidden = found.length > 0;
     $("empty").textContent = total ? "Nothing you have kept has those words." :
       "Nothing kept yet. Go to a web page you want to remember and press the hotkey, or click the Page Keeper button in the toolbar.";
+    shown = found.map(function (f) { return f.page.id; });
+    // A page deleted elsewhere, or all of them gone, must not stay ticked.
+    Object.keys(picked).forEach(function (id) { if (!pages[id]) delete picked[id]; });
+    if (!total) picking = false;
+    $("pick").hidden = !total || picking;
+    $("pickBar").hidden = !picking;
     found.forEach(function (f) {
       var p = f.page, r = Core.latest(p);
       var li = el("li");
-      var b = el("button", "row");
-      b.appendChild(el("span", "title", p.title));
+      var b = el("button", "row" + (picking ? " picking" : "") + (picked[p.id] ? " picked" : ""));
+      if (picking) {
+        var box = el("input");
+        box.type = "checkbox"; box.checked = !!picked[p.id]; box.tabIndex = -1;
+        box.setAttribute("aria-hidden", "true");
+        b.appendChild(box);
+        b.setAttribute("role", "checkbox");
+        b.setAttribute("aria-checked", picked[p.id] ? "true" : "false");
+      }
+      var words = el("span", "words");
+      words.appendChild(el("span", "title", p.title));
       var meta = el("span", "k", Core.site(p.url) + " · reviewed " + Core.dateText(r.at));
       if (r.changed) meta.appendChild(el("span", "tag", "Changed"));
-      b.appendChild(meta);
-      b.appendChild(el("span", "sum", f.snippet || r.summary));
-      b.addEventListener("click", function () { openId = p.id; render(); window.scrollTo(0, 0); });
+      words.appendChild(meta);
+      words.appendChild(el("span", "sum", f.snippet || r.summary));
+      b.appendChild(words);
+      b.addEventListener("click", function () {
+        if (picking) {
+          if (picked[p.id]) delete picked[p.id]; else picked[p.id] = true;
+          renderList();
+          return;
+        }
+        openId = p.id; render(); window.scrollTo(0, 0);
+      });
       li.appendChild(b);
       list.appendChild(li);
     });
+    var n = Object.keys(picked).length;
+    $("pickCount").textContent = n ? n + " selected" : "Click the pages to delete";
+    $("pickDelete").disabled = !n;
+    $("pickDelete").textContent = n ? "Delete selected (" + n + ")" : "Delete selected";
   }
 
   function reviewBlock(r, heading) {
@@ -136,6 +165,21 @@
   }
 
   $("q").addEventListener("input", renderList);
+
+  $("pick").addEventListener("click", function () { picking = true; picked = {}; renderList(); });
+  $("pickDone").addEventListener("click", function () { picking = false; picked = {}; renderList(); });
+  $("pickNone").addEventListener("click", function () { picked = {}; renderList(); });
+  // "All shown" means the pages in the list right now, so a search can be used to pick a group.
+  $("pickAll").addEventListener("click", function () { shown.forEach(function (id) { picked[id] = true; }); renderList(); });
+  $("pickDelete").addEventListener("click", function () {
+    var ids = Object.keys(picked), n = ids.length;
+    if (!n) return;
+    var names = ids.slice(0, 5).map(function (id) { return "  " + pages[id].title; }).join("\n") + (n > 5 ? "\n  and " + (n - 5) + " more" : "");
+    if (!confirm("Delete " + n + (n === 1 ? " page" : " pages") + " and their notes from Page Keeper? This can't be undone.\n\n" + names)) return;
+    Core.removePages(pages, ids);
+    picking = false; picked = {};
+    chrome.storage.local.set({ pages: pages }).then(render);
+  });
 
   $("saveKey").addEventListener("click", function () {
     var k = $("key").value.trim();

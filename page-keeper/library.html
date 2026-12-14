@@ -27,7 +27,17 @@
 
 <section id="listView">
   <p><input id="q" type="search" placeholder="Search everything you have kept" aria-label="Search"></p>
-  <p class="k" id="count"></p>
+  <div class="bar">
+    <p class="k" id="count"></p>
+    <button id="pick" hidden>Select pages to delete</button>
+  </div>
+  <div class="bar pickbar" id="pickBar" hidden>
+    <span id="pickCount"></span>
+    <button id="pickAll">Select all shown</button>
+    <button id="pickNone">Clear</button>
+    <button id="pickDelete" class="danger">Delete selected</button>
+    <button id="pickDone">Cancel</button>
+  </div>
   <ul id="list" class="list"></ul>
   <p id="empty" class="card" hidden></p>
 </section>

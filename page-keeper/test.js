@@ -229,6 +229,14 @@ test("restoring adds pages and keeps the newer copy of a page already there", ()
   Object.keys(m.pages).forEach((id) => assert.strictEqual(m.pages[id].id, id));
 });
 
+test("several pages are deleted at once; ids that aren't there are ignored", () => {
+  const pages = sample();
+  pages.p3 = { id: "p3", url: "https://example.com/c", title: "C", first: 1, checked: 1, note: "", text: "", reviews: [{ at: 1, summary: "C.", points: [], changed: "" }] };
+  assert.strictEqual(Core.removePages(pages, ["p1", "p3", "nope", "toString"]), 2);
+  assert.deepStrictEqual(Object.keys(pages), ["p2"]);
+  assert.strictEqual(Core.removePages(pages, []), 0);
+});
+
 // ---------- the add-on's own files ----------
 const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
 

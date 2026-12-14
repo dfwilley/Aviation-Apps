@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.1";
+  var VERSION = "1.2";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -258,6 +258,15 @@
     return { pages: out, added: n };
   }
 
+  // Take several pages out at once. Gives back how many were really there.
+  function removePages(pages, ids) {
+    var n = 0;
+    (ids || []).forEach(function (id) {
+      if (Object.prototype.hasOwnProperty.call(pages, id)) { delete pages[id]; n++; }
+    });
+    return n;
+  }
+
   function dateText(ms) {
     return new Date(ms).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
   }
@@ -265,7 +274,7 @@
   var api = { VERSION: VERSION, MODEL: MODEL, API_URL: API_URL, MAX_CHARS: MAX_CHARS, KEEP_REVIEWS: KEEP_REVIEWS, SCHEMA: SCHEMA,
     normUrl: normUrl, site: site, cleanText: cleanText, clip: clip, prepare: prepare, buildRequest: buildRequest, headers: headers,
     parseSSE: parseSSE, collect: collect, readAnswer: readAnswer, errorText: errorText, findByUrl: findByUrl, review: review,
-    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, dateText: dateText };
+    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, dateText: dateText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PKCore = api;
 })(typeof self !== "undefined" ? self : this);
