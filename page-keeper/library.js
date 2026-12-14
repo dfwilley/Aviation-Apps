@@ -4,6 +4,8 @@
   var Core = self.PKCore;
   var chrome = self.browser || self.chrome;   // Firefox says "browser", Chrome and Edge say "chrome"
   var FIREFOX = /Firefox\//.test(navigator.userAgent);
+  // Watching pages for changes needs the browser's timer, which only the Firefox version asks for.
+  var WATCH = !!chrome.alarms;
   var pages = {}, settings = {}, openId = null, noteTimer = null;
   // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
   var picking = false, picked = {}, shown = [], anchor = null;
@@ -37,6 +39,8 @@
   function render() {
     $("setup").hidden = !!settings.apiKey && location.hash !== "#key";
     $("changeKey").hidden = $("forgetKey").hidden = !settings.apiKey;
+    $("watchSet").hidden = !WATCH;
+    if (WATCH) $("watchEvery").value = Core.WATCH_EVERY[settings.watchEvery] ? settings.watchEvery : "day";
     if (openId && pages[openId]) { renderDetail(pages[openId]); return; }
     openId = null;
     $("detail").hidden = true;
@@ -101,7 +105,8 @@
       words.appendChild(el("span", "title", p.title));
       var meta = el("span", "k", Core.site(p.url) + " · reviewed " + Core.dateText(r.at));
       if (p.group && settings.groupBy !== "mine") meta.appendChild(el("span", "tag grp", p.group));
-      if (r.changed) meta.appendChild(el("span", "tag", "Changed"));
+      if (p.watch && p.watch.on) meta.appendChild(el("span", "tag watch", p.watch.error ? "Watch problem" : "Watching"));
+      if (p.watch && p.watch.unseen ? true : r.changed && !r.auto) meta.appendChild(el("span", "tag", "Changed"));
       words.appendChild(meta);
       words.appendChild(el("span", "sum", f.snippet || r.summary));
       b.appendChild(words);
@@ -125,7 +130,7 @@
 
   function reviewBlock(r, heading) {
     var d = el("div", "card");
-    d.appendChild(el("h3", null, heading));
+    d.appendChild(el("h3", null, heading + (r.auto ? " (by itself, because the page changed)" : "")));
     if (r.changed) {
       d.appendChild(el("h4", null, "What changed since the review before"));
       d.appendChild(el("p", "changed", r.changed));
@@ -144,14 +149,58 @@
     return d;
   }
 
+  function watchCard(p) {
+    var w = p.watch && p.watch.on ? p.watch : null;
+    var card = el("div", "card");
+    var lab = el("label", "check");
+    var box = el("input"); box.type = "checkbox"; box.id = "watch"; box.checked = !!w;
+    lab.appendChild(box); lab.appendChild(el("span", null, " Watch this page for changes"));
+    card.appendChild(lab);
+    var said = el("p", "k", w
+      ? (w.error ? "The last check did not work: " + w.error + " It will be tried again. " : "") + "Last checked " + new Date(w.checked).toLocaleString("en-US", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + "."
+      : "Page Keeper fetches the page by itself from time to time. When its words have changed, Claude reviews it and says what is different.");
+    if (w && w.error) said.className = "k warn";
+    card.appendChild(said);
+    box.addEventListener("change", function () {
+      if (!box.checked) {
+        delete p.watch;
+        chrome.storage.local.set({ pages: pages }).then(function () { chrome.runtime.sendMessage({ type: "badge" }).catch(function () {}); });
+        return;
+      }
+      // Firefox asks the owner whether Page Keeper may fetch this one site. It has to be asked straight from the click.
+      var asked;
+      try { asked = chrome.permissions.request({ origins: [Core.originPattern(p.url)] }); } catch (e) { asked = Promise.resolve(false); }
+      box.disabled = true;
+      said.className = "k"; said.textContent = "Fetching the page once to see how it reads...";
+      asked.then(function (ok) {
+        if (!ok) return { ok: false, error: "Firefox was not given permission to fetch this site, so the page is not being watched." };
+        return chrome.runtime.sendMessage({ type: "watchStart", id: p.id });
+      }).then(function (r) {
+        if (r && r.ok) return;   // storage has changed, which redraws this card
+        box.disabled = false; box.checked = false;
+        said.className = "k warn"; said.textContent = (r && r.error) || "The page could not be watched.";
+      }, function () {
+        box.disabled = false; box.checked = false;
+        said.className = "k warn"; said.textContent = "The page could not be watched.";
+      });
+    });
+    return card;
+  }
+
   function renderDetail(p) {
     var d = $("detail");
     // Don't redraw under the user's fingers while a note is being typed.
     if (!d.hidden && d.dataset.id === p.id && document.activeElement && (document.activeElement.id === "note" || document.activeElement.id === "group")) return;
+    if (!d.hidden && d.dataset.id === p.id && $("watch") && $("watch").disabled && !(p.watch && p.watch.on)) return;   // waiting for the first fetch
     d.textContent = "";
     d.dataset.id = p.id;
     $("listView").hidden = true;
     d.hidden = false;
+    // Opening the page counts as having seen its change, which takes it off the toolbar button's count.
+    if (p.watch && p.watch.unseen) {
+      p.watch.unseen = false;
+      chrome.storage.local.set({ pages: pages }).then(function () { chrome.runtime.sendMessage({ type: "badge" }).catch(function () {}); });
+    }
 
     var back = el("button", null, "← All pages");
     back.addEventListener("click", function () { openId = null; render(); });
@@ -164,6 +213,8 @@
       ". To review it again, open the page and press the hotkey."));
 
     d.appendChild(reviewBlock(p.reviews[0], "Reviewed " + Core.dateText(p.reviews[0].at)));
+
+    if (WATCH && !p.selection) d.appendChild(watchCard(p));
 
     var gb = el("div", "card");
     var gl = el("label", null, "Group ");
@@ -261,6 +312,24 @@
     delete settings.apiKey;
     chrome.storage.local.set({ settings: settings }).then(render);
   });
+
+  if (WATCH) {
+    Object.keys(Core.WATCH_EVERY).forEach(function (k) { var o = el("option", null, Core.WATCH_EVERY[k].name.toLowerCase()); o.value = k; $("watchEvery").appendChild(o); });
+    $("watchEvery").addEventListener("change", function () { settings.watchEvery = $("watchEvery").value; chrome.storage.local.set({ settings: settings }); });
+    $("watchNow").addEventListener("click", function () {
+      $("watchNow").disabled = true;
+      $("watchSaid").textContent = "Checking...";
+      chrome.runtime.sendMessage({ type: "watchNow" }).then(function (r) {
+        $("watchNow").disabled = false;
+        if (!r || !r.ok) { $("watchSaid").textContent = (r && r.error) || "The check could not be run."; return; }
+        var y = r.tally;
+        $("watchSaid").textContent = !y.checked ? "No pages are being watched yet." :
+          y.checked + (y.checked === 1 ? " page" : " pages") + " checked: " + y.changed + " changed" +
+          (y.failed ? ", " + y.failed + " could not be fetched (open a page marked Watch problem to see why)" : "") +
+          (y.held ? ", " + y.held + " left for tomorrow because of the daily limit" : "") + ".";
+      }, function () { $("watchNow").disabled = false; $("watchSaid").textContent = "The check could not be run."; });
+    });
+  }
 
   $("shortcuts").addEventListener("click", function () {
     if (FIREFOX) {

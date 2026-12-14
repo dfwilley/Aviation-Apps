@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.5";
+  var VERSION = "1.6";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -63,6 +63,7 @@
     parts.push("Page title: " + (cap.title || "(none)"));
     parts.push("Page address: " + cap.url);
     if (cap.selection) parts.push("Only the part of the page the reader highlighted is given.");
+    if (cap.auto) parts.push("This copy of the page was fetched by itself to see whether the page has changed. Menus and layout may read differently from the earlier review; in changed, report only real changes to what the page says, and use an empty string for changes to dates of the day, counters, adverts or wording that do not matter.");
     if (cap.truncated) parts.push("The page was too long to send whole. Only the first part is given; say so in the summary.");
     if (previous) {
       parts.push("Earlier review of this same page, made " + new Date(previous.at).toISOString().slice(0, 10) + ":");
@@ -220,7 +221,8 @@
 
   // The backup file. The API key is never part of it.
   function makeBackup(pages, now) {
-    return JSON.stringify({ app: "page-keeper", version: VERSION, saved: now, pages: pages }, null, 1);
+    // Watching is left out: the permission to fetch a site belongs to one browser, so it is switched on again by hand after a restore.
+    return JSON.stringify({ app: "page-keeper", version: VERSION, saved: now, pages: pages }, function (k, v) { return k === "watch" ? undefined : v; }, 1);
   }
 
   // Read a backup file like a stranger's file: keep only what has the right shape.
@@ -234,7 +236,7 @@
       if (!p || typeof p.url !== "string" || !/^https?:\/\//i.test(p.url) || !Array.isArray(p.reviews) || !p.reviews.length) return;
       var reviews = p.reviews.filter(function (r) { return r && typeof r.summary === "string" && typeof r.at === "number"; }).map(function (r) {
         return { at: r.at, summary: r.summary, points: (Array.isArray(r.points) ? r.points : []).filter(function (x) { return typeof x === "string"; }),
-          changed: typeof r.changed === "string" ? r.changed : "", chars: Number(r.chars) || 0, truncated: !!r.truncated, selection: !!r.selection };
+          changed: typeof r.changed === "string" ? r.changed : "", chars: Number(r.chars) || 0, truncated: !!r.truncated, selection: !!r.selection, auto: !!r.auto };
       }).slice(0, KEEP_REVIEWS);
       if (!reviews.length) return;
       var key = /^p[a-z0-9]+$/.test(id) ? id : "p" + Object.keys(out).length + "x";
@@ -361,6 +363,79 @@
     return shown.slice(Math.min(a, b), Math.max(a, b) + 1);
   }
 
+  // ---------- watching pages for changes (Firefox version) ----------
+  var WATCH_EVERY = { "6h": { name: "Every 6 hours", ms: 6 * 3600e3 }, day: { name: "Once a day", ms: 24 * 3600e3 }, week: { name: "Once a week", ms: 7 * 24 * 3600e3 } };
+  // The most reviews Claude is asked for in one day without the hotkey, so a page that changes on every visit can't run up a bill.
+  var AUTO_CAP = 20;
+
+  function watchMs(every) { return (WATCH_EVERY[every] || WATCH_EVERY.day).ms; }
+
+  // Turn a page's raw HTML into its words, without a browser: no scripts or styles, a new line after each block.
+  function htmlToText(html) {
+    var s = String(html || "");
+    var m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(s);
+    function decode(x) {
+      return x.replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'")
+        .replace(/&#(\d+);/g, function (_, n) { n = Number(n); return n > 31 && n < 0x10ffff ? String.fromCodePoint(n) : " "; })
+        .replace(/&#x([0-9a-f]+);/gi, function (_, n) { n = parseInt(n, 16); return n > 31 && n < 0x10ffff ? String.fromCodePoint(n) : " "; })
+        .replace(/&amp;/gi, "&");
+    }
+    s = s.replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<(script|style|noscript|template|svg|head|iframe)\b[\s\S]*?<\/\1\s*>/gi, " ")
+      .replace(/<(br|hr|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/table|\/ul|\/ol|\/blockquote|\/pre|\/header|\/footer|\/dd|\/dt|\/title)\b[^>]*>/gi, "\n")
+      .replace(/<[^>]*>/g, " ");
+    return { title: cleanText(decode(m ? m[1].replace(/<[^>]*>/g, " ") : "")).slice(0, 300), text: cleanText(decode(s)) };
+  }
+
+  // Watched pages whose turn it is, longest-waiting first.
+  function watchDue(pages, now, every) {
+    var ms = watchMs(every);
+    return Object.keys(pages).filter(function (id) {
+      var w = pages[id].watch;
+      return w && w.on && now - (w.checked || 0) >= ms;
+    }).sort(function (a, b) { return (pages[a].watch.checked || 0) - (pages[b].watch.checked || 0); });
+  }
+
+  function dayKey(now) { var d = new Date(now); return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(); }
+
+  // May one more review be asked for today without the hotkey? Gives back the count to save if so.
+  function autoAllowed(count, now) {
+    var day = dayKey(now), n = count && count.day === day ? count.n : 0;
+    return n < AUTO_CAP ? { ok: true, count: { day: day, n: n + 1 } } : { ok: false, count: { day: day, n: n } };
+  }
+
+  // Start watching: remember how the page reads when fetched this way, so later fetches compare like with like.
+  function startWatch(page, fetched, now) {
+    var c = clip(fetched.text);
+    if (c.text.length < 80) throw new Error("This page comes back with almost no text when fetched by itself (it may need a sign-in, or build itself with scripts), so it can't be watched.");
+    page.watch = { on: true, text: c.text, checked: now, since: now, error: "", unseen: false };
+  }
+
+  // One watched page has been fetched again. If it reads the same, nothing is sent. If not, Claude is asked
+  // what changed: "changed" files a new review, "same" (nothing that matters) only remembers the new text.
+  async function checkWatched(page, fetched, ask, now) {
+    var c = clip(fetched.text), w = page.watch;
+    if (c.text.length < 80) throw new Error("The page came back with almost no text.");
+    if (c.text === w.text) { w.checked = now; w.error = ""; return "unchanged"; }
+    var a = await ask(buildRequest({ url: page.url, title: page.title, text: c.text, truncated: c.truncated, selection: false, auto: true }, page.reviews[0]));
+    w.text = c.text; w.checked = now; w.error = "";
+    if (!a.changed) return "same";
+    page.reviews.unshift({ at: now, summary: a.summary, points: a.points, changed: a.changed, chars: c.text.length, truncated: c.truncated, selection: false, auto: true });
+    page.reviews = page.reviews.slice(0, KEEP_REVIEWS);
+    w.unseen = true;
+    return "changed";
+  }
+
+  function unseenCount(pages) {
+    return Object.keys(pages).filter(function (id) { return pages[id].watch && pages[id].watch.unseen; }).length;
+  }
+
+  // The site part of an address in the form the browser wants when asked for permission to fetch it.
+  function originPattern(url) {
+    var m = /^(https?):\/\/([^/?#:]+)(?::\d+)?/i.exec(String(url || ""));
+    return m ? "*://" + m[2].toLowerCase() + "/*" : "";
+  }
+
   // Take several pages out at once. Gives back how many were really there.
   function removePages(pages, ids) {
     var n = 0;
@@ -377,7 +452,8 @@
   var api = { VERSION: VERSION, MODEL: MODEL, API_URL: API_URL, MAX_CHARS: MAX_CHARS, KEEP_REVIEWS: KEEP_REVIEWS, SCHEMA: SCHEMA,
     normUrl: normUrl, site: site, cleanText: cleanText, clip: clip, prepare: prepare, buildRequest: buildRequest, headers: headers,
     parseSSE: parseSSE, collect: collect, readAnswer: readAnswer, errorText: errorText, findByUrl: findByUrl, review: review,
-    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, SORTS: SORTS, GROUPS: GROUPS, cleanGroup: cleanGroup, groupNames: groupNames,
+    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, WATCH_EVERY: WATCH_EVERY, AUTO_CAP: AUTO_CAP, watchMs: watchMs, htmlToText: htmlToText, watchDue: watchDue,
+    autoAllowed: autoAllowed, startWatch: startWatch, checkWatched: checkWatched, unseenCount: unseenCount, originPattern: originPattern, SORTS: SORTS, GROUPS: GROUPS, cleanGroup: cleanGroup, groupNames: groupNames,
     setGroup: setGroup, showKey: showKey, showChoices: showChoices, filterShow: filterShow, rangeIds: rangeIds, sortFound: sortFound, groupFound: groupFound, dateText: dateText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PKCore = api;

@@ -36,10 +36,14 @@ To update later: download the new zip, replace the files in the same folder, and
 
 If Alt+Shift+K does nothing, another program is using it. Open Page Keeper and press **Change the hotkey**.
 
+## Watching pages for changes
+
+The Firefox version can check a kept page by itself and have Claude review it when it changes. See [FIREFOX.md](FIREFOX.md).
+
 ## Privacy
 
 - Kept pages, notes and the API key stay in the browser on that computer.
-- A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page. Nothing else is sent anywhere, and the add-on cannot read a page until you ask.
+- A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, or (Firefox version) when a page you ticked to watch has changed. Nothing else is sent anywhere, and the add-on cannot read a page you are looking at until you ask.
 - The key is never put in a backup file.
 
 ## Limits

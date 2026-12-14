@@ -247,6 +247,7 @@ function many() {
     d: mk("d", "banana bread", "https://aopa.example/b", dec + 1000, 40, "Airports")
   };
 }
+const same = (a, b) => assert.strictEqual(JSON.stringify(a), JSON.stringify(b));
 const idsOf = (list) => list.map((f) => f.page.id).join("");
 
 test("pages sort by date reviewed, title, website and date first kept", () => {
@@ -335,6 +336,102 @@ test("shift-click takes every page between the last one clicked and this one, ei
   assert.deepStrictEqual(Core.rangeIds(shown, "a", "gone"), []);
 });
 
+// ---------- watching pages for changes ----------
+const HTML = "<html><head><title>Made-up &amp; Bulletin</title><style>p{color:red}</style><script>var x = '<p>not text</p>' + 12345;</script></head>" +
+  "<body><!-- a comment --><h1>Bracket&nbsp;inspection</h1><p>Inspect every <b>50</b> hours.</p><ul><li>Torque 25 in-lb</li><li>Use part 123&#45;456</li></ul>" +
+  "<noscript>Turn on scripts</noscript><div>Caf&#xe9; &lt;open&gt;</div><p>" + "More made-up words about the bracket. ".repeat(4) + "</p></body></html>";
+
+test("a fetched page is turned into its words: no scripts, styles or comments, one line per block", () => {
+  const got = Core.htmlToText(HTML);
+  assert.strictEqual(got.title, "Made-up & Bulletin");
+  assert.ok(got.text.startsWith("Bracket inspection\nInspect every 50 hours.\nTorque 25 in-lb\nUse part 123-456\n\nCaf\u00e9 <open>\n"));
+  assert.ok(!/not text|12345|color|comment|Turn on|Made-up & Bulletin/.test(got.text));
+  assert.strictEqual(Core.htmlToText("").text, "");
+  assert.strictEqual(Core.htmlToText("<p>a &amp;lt; b</p>").text, "a &lt; b");
+});
+
+function watched() {
+  const pages = sample();
+  Core.startWatch(pages.p1, Core.htmlToText(HTML), 1000);
+  return pages;
+}
+
+test("watching starts only when the fetched page has words, and remembers how it read", () => {
+  const pages = watched();
+  assert.strictEqual(pages.p1.watch.on, true);
+  assert.ok(pages.p1.watch.text.includes("Torque 25 in-lb"));
+  assert.strictEqual(pages.p1.text, "Replace the O-ring part 123-456.", "the text kept by the hotkey is left alone");
+  assert.throws(() => Core.startWatch(pages.p2, Core.htmlToText("<html><body><div id=app></div><script>lots()</script></body></html>"), 1), /can't be watched/);
+  assert.ok(!pages.p2.watch);
+});
+
+test("pages are checked when their turn comes, longest-waiting first", () => {
+  const pages = watched();
+  Core.startWatch(pages.p2, Core.htmlToText(HTML), 500);
+  const day = 24 * 3600e3;
+  assert.deepStrictEqual(Core.watchDue(pages, 1000 + day - 1, "day"), ["p2"]);
+  assert.deepStrictEqual(Core.watchDue(pages, 1000 + day, "day"), ["p2", "p1"]);
+  assert.deepStrictEqual(Core.watchDue(pages, 1000 + day, "week"), []);
+  assert.deepStrictEqual(Core.watchDue(pages, 1000 + 6 * 3600e3, "6h"), ["p2", "p1"]);
+  assert.deepStrictEqual(Core.watchDue(pages, 1000 + day, undefined), ["p2", "p1"]);
+  pages.p2.watch.on = false;
+  assert.deepStrictEqual(Core.watchDue(pages, Infinity, "day"), ["p1"]);
+});
+
+test("a watched page that reads the same is not sent; one that changed is reviewed and flagged; a change that doesn't matter is not flagged", async () => {
+  const pages = watched(), p = pages.p1;
+  let sent = [];
+  const ask = (reply) => async (body) => { sent.push(body); return reply; };
+
+  assert.strictEqual(await Core.checkWatched(p, Core.htmlToText(HTML), ask(null), 2000), "unchanged");
+  assert.strictEqual(sent.length, 0);
+  assert.strictEqual(p.watch.checked, 2000);
+
+  const newer = Core.htmlToText(HTML.replace("every <b>50</b> hours", "every <b>25</b> hours"));
+  assert.strictEqual(await Core.checkWatched(p, newer, ask({ summary: "Now 25 hours.", points: ["Inspect every 25 hours"], changed: "The interval went from 50 to 25 hours." }), 3000), "changed");
+  assert.ok(sent[0].messages[0].content.includes("every 25 hours") && sent[0].messages[0].content.includes("About brake linings.") && /fetched by itself/.test(sent[0].messages[0].content));
+  assert.strictEqual(p.reviews.length, 2);
+  assert.strictEqual(p.reviews[0].auto, true);
+  assert.strictEqual(p.reviews[0].changed, "The interval went from 50 to 25 hours.");
+  assert.strictEqual(p.watch.unseen, true);
+  assert.strictEqual(Core.unseenCount(pages), 1);
+
+  p.watch.unseen = false;
+  const trivial = Core.htmlToText(HTML.replace("every <b>50</b> hours", "every <b>25</b> hours").replace("Bracket", "Today is Tuesday. Bracket"));
+  assert.strictEqual(await Core.checkWatched(p, trivial, ask({ summary: "Same.", points: [], changed: "" }), 4000), "same");
+  assert.strictEqual(p.reviews.length, 2);
+  assert.strictEqual(p.watch.unseen, false);
+  assert.strictEqual(await Core.checkWatched(p, trivial, ask(null), 5000), "unchanged");
+  assert.strictEqual(sent.length, 2);
+});
+
+test("a watched page that fails is left exactly as it was", async () => {
+  const pages = watched(), before = JSON.stringify(pages);
+  const newer = Core.htmlToText(HTML.replace("50", "25"));
+  await assert.rejects(Core.checkWatched(pages.p1, newer, async () => { throw new Error("busy"); }, 2000), /busy/);
+  await assert.rejects(Core.checkWatched(pages.p1, Core.htmlToText("<p>Sign in</p>"), async () => ({}), 2000), /almost no text/);
+  assert.strictEqual(JSON.stringify(pages), before);
+});
+
+test("no more than twenty reviews a day are asked for without the hotkey", () => {
+  const noon = new Date(2026, 11, 14, 12).getTime();
+  let count;
+  for (let i = 0; i < Core.AUTO_CAP; i++) { const a = Core.autoAllowed(count, noon + i); assert.ok(a.ok); count = a.count; }
+  assert.strictEqual(count.n, 20);
+  assert.strictEqual(Core.autoAllowed(count, noon + 99).ok, false);
+  assert.strictEqual(Core.autoAllowed(count, noon + 24 * 3600e3).count.n, 1);
+});
+
+test("permission is asked for one site only, and watching is not carried in a backup", () => {
+  assert.strictEqual(Core.originPattern("https://www.Example.com:8443/a/b?c#d"), "*://www.example.com/*");
+  assert.strictEqual(Core.originPattern("chrome://settings"), "");
+  const pages = watched();
+  const file = Core.makeBackup(pages, 9);
+  assert.ok(!file.includes('"watch"') && !file.includes("Bracket inspection"));
+  assert.ok(!("watch" in Core.readBackup(file).p1));
+  assert.ok(pages.p1.watch.on, "making a backup must not switch watching off");
+});
+
 // ---------- the add-on's own files ----------
 const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
 
@@ -351,9 +448,13 @@ test("the manifest matches the code and asks for no more than it needs", () => {
 
 test("the Firefox manifest says the same as the Chrome and Edge one, apart from what Firefox needs", () => {
   const fx = JSON.parse(fs.readFileSync(here("manifest.firefox.json"), "utf8"));
-  ["manifest_version", "name", "version", "description", "icons", "action", "permissions", "host_permissions", "commands"].forEach((k) => {
+  ["manifest_version", "name", "version", "description", "icons", "action", "host_permissions", "commands"].forEach((k) => {
     assert.deepStrictEqual(fx[k], manifest[k], k + " differs between the two manifests");
   });
+  // Watching pages is Firefox only: it adds the timer, and the owner allows one site at a time when he ticks Watch.
+  assert.deepStrictEqual(fx.permissions, manifest.permissions.concat("alarms").sort());
+  assert.deepStrictEqual(fx.optional_host_permissions, ["*://*/*"]);
+  assert.ok(!("optional_host_permissions" in manifest) && !manifest.permissions.includes("alarms"));
   assert.deepStrictEqual(fx.background, { scripts: ["core.js", "background.js"] });
   assert.ok(!("key" in fx) && !("minimum_chrome_version" in fx));
   const gecko = fx.browser_specific_settings.gecko;
@@ -405,7 +506,14 @@ function pretendBrowser(opts) {
     runtime: { getURL: (p) => "chrome-extension://made-up/" + p, getPlatformInfo: async () => ({}), onMessage: hook("message"), onInstalled: hook("installed") },
     commands: { onCommand: hook("command") }
   };
+  if (opts.firefox) chrome.alarms = { onAlarm: hook("alarm"), get: async () => null, create: (n, o) => { seen.alarm = o; } };
   const fetch = async (url, init) => {
+    if (!String(url).startsWith("https://api.anthropic.com/")) {
+      seen.fetched = (seen.fetched || []).concat({ url, init });
+      const site = opts.sites && opts.sites[url];
+      if (!site) throw new TypeError("NetworkError");
+      return { ok: site.status ? false : true, status: site.status || 200, headers: { get: () => site.type || "text/html; charset=utf-8" }, text: async () => site.html };
+    }
     seen.requests.push({ url, init });
     if (opts.fail) return { ok: false, status: opts.fail, json: async () => ({ error: { message: "nope" } }) };
     const bytes = new TextEncoder().encode(sse(answerEvents(opts.answer)));
@@ -415,12 +523,12 @@ function pretendBrowser(opts) {
       const value = bytes.slice(at, at + 50); at += 50; return { done: false, value };
     } }) } };
   };
-  const box = { chrome, fetch, TextDecoder, setInterval, clearInterval, setTimeout, Date, console };
+  const box = { chrome, fetch, TextDecoder, setInterval, clearInterval, setTimeout, clearTimeout, AbortController, TypeError, Promise, Infinity, Date, console };
   box.self = box;
   box.importScripts = (f) => vm.runInContext(fs.readFileSync(here(f), "utf8"), box);
   vm.createContext(box);
   vm.runInContext(fs.readFileSync(here("background.js"), "utf8"), box);
-  return { store, seen, listeners, press: () => box.keep({ id: 7 }) };
+  return { store, seen, listeners, press: () => box.keep({ id: 7 }), box };
 }
 
 test("hotkey with no key saved opens the setup screen and sends nothing", async () => {
@@ -460,6 +568,73 @@ test("a page the browser won't let it read, and a refused key, are reported and 
   assert.ok(/key was not accepted/.test(b.store.status.text));
   assert.ok(!b.store.pages || Object.keys(b.store.pages).length === 0);
   assert.strictEqual(b.seen.badge[b.seen.badge.length - 1], "!");
+});
+
+test("Chrome and Edge version: no timer is set and nothing is ever fetched by itself", async () => {
+  const b = pretendBrowser({ store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() } });
+  assert.ok(!b.listeners.alarm && !b.seen.alarm);
+  const r = await b.box.watchRun(true);
+  assert.strictEqual(r.ok, false);
+  assert.ok(!b.seen.fetched && b.seen.requests.length === 0);
+});
+
+test("Firefox version: the timer fetches a watched page signed out, and asks Claude only when it has changed", async () => {
+  const url = "https://example.com/brakes";
+  const changedHtml = HTML.replace("every <b>50</b> hours", "every <b>25</b> hours");
+  const b = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: HTML } },
+    answer: { summary: "Now every 25 hours.", points: [], changed: "The interval is now 25 hours." } });
+  await new Promise((r) => setTimeout(r, 5));
+  same(b.seen.alarm, { delayInMinutes: 5, periodInMinutes: 60 });
+
+  let r = await b.box.watchRun(true);
+  same(r.tally, { checked: 1, changed: 0, failed: 0, held: 0 });
+  assert.strictEqual(b.seen.fetched[0].url, url);
+  assert.strictEqual(b.seen.fetched[0].init.credentials, "omit");
+  assert.strictEqual(b.seen.requests.length, 0);
+
+  r = await b.box.watchRun(false);
+  assert.strictEqual(r.tally.checked, 0, "it was only just checked, so the timer leaves it alone");
+
+  const c = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { html: changedHtml } },
+    answer: { summary: "Now every 25 hours.", points: [], changed: "The interval is now 25 hours." } });
+  r = await c.box.watchRun(true);
+  same(r.tally, { checked: 1, changed: 1, failed: 0, held: 0 });
+  assert.strictEqual(c.seen.requests.length, 1);
+  assert.strictEqual(c.store.pages.p1.reviews[0].changed, "The interval is now 25 hours.");
+  assert.strictEqual(c.store.pages.p1.watch.unseen, true);
+  assert.strictEqual(c.store.auto.n, 1);
+  assert.strictEqual(c.seen.badge[c.seen.badge.length - 1], "1");
+  assert.ok(/1 watched page has changed/.test(c.store.status.text));
+});
+
+test("Firefox version: a site that is down is noted on the page, and the daily limit holds a change for tomorrow", async () => {
+  const url = "https://example.com/brakes";
+  const down = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages: watched() }, sites: { [url]: { status: 503, html: "" } } });
+  let r = await down.box.watchRun(true);
+  same(r.tally, { checked: 1, changed: 0, failed: 1, held: 0 });
+  assert.ok(/error 503/.test(down.store.pages.p1.watch.error));
+  assert.strictEqual(down.store.pages.p1.reviews.length, 1);
+
+  const d = new Date();
+  const full = { day: d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate(), n: Core.AUTO_CAP };
+  const held = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, auto: full, pages: watched() },
+    sites: { [url]: { html: HTML.replace("50", "25") } }, answer: { summary: "x", points: [], changed: "y" } });
+  r = await held.box.watchRun(true);
+  same(r.tally, { checked: 1, changed: 0, failed: 0, held: 1 });
+  assert.strictEqual(held.seen.requests.length, 0);
+  assert.ok(held.store.pages.p1.watch.text.includes("every 50 hours"), "still remembers the old text, so tomorrow it is seen as changed again");
+  assert.ok(/most allowed in one day/.test(held.store.status.text));
+});
+
+test("Firefox version: ticking Watch fetches the page once; a page with no words is refused", async () => {
+  const pages = sample();
+  const b = pretendBrowser({ firefox: true, store: { settings: { apiKey: "sk-ant-made-up" }, pages }, sites: { "https://example.com/brakes": { html: HTML }, "https://example.com/fuel": { html: "<div id=app></div>" } } });
+  same(await b.box.watchStart("p1"), { ok: true });
+  assert.strictEqual(b.store.pages.p1.watch.on, true);
+  const no = await b.box.watchStart("p2");
+  assert.strictEqual(no.ok, false);
+  assert.ok(/can't be watched/.test(no.error) && !b.store.pages.p2.watch);
+  assert.strictEqual(b.seen.requests.length, 0);
 });
 
 Promise.all(waiting).then(() => {

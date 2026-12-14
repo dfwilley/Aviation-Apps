@@ -41,9 +41,10 @@ async function toast(tabId, text, kind) {
 }
 
 async function status(text, kind) {
-  await set({ status: { text: text, kind: kind, at: Date.now() } });
+  if (text) await set({ status: { text: text, kind: kind, at: Date.now() } });
   await chrome.action.setBadgeBackgroundColor({ color: kind === "bad" ? "#a12a2a" : "#1f4f8a" });
-  await chrome.action.setBadgeText({ text: kind === "bad" ? "!" : kind === "busy" ? "..." : "" });
+  var n = kind === "bad" || kind === "busy" ? 0 : Core.unseenCount((await get("pages")).pages || {});
+  await chrome.action.setBadgeText({ text: kind === "bad" ? "!" : kind === "busy" ? "..." : n ? String(n) : "" });
 }
 
 // Send one request and put the streamed answer together.
@@ -108,6 +109,93 @@ async function keep(tab) {
   }
 }
 
+// ---------- watching pages for changes ----------
+// Only in the Firefox version: its manifest asks for "alarms" (a timer) and lets the owner allow one site at a time.
+// A watched page is fetched by itself, signed out, and compared with how it read last time. Claude is asked
+// only when the words differ.
+var WATCH = !!chrome.alarms;
+
+async function fetchPage(url) {
+  var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 30000);
+  try {
+    var res = await fetch(url, { credentials: "omit", cache: "no-store", redirect: "follow", signal: stop.signal });
+    if (!res.ok) throw new Error("The site answered with error " + res.status + ".");
+    var type = res.headers.get("content-type") || "";
+    if (type && !/html|text\/plain|xml/i.test(type)) throw new Error("The address no longer gives a web page (it gives " + type.split(";")[0] + ").");
+    return Core.htmlToText(await res.text());
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("The site took too long to answer.");
+    if (e instanceof TypeError) throw new Error("The page could not be fetched. The site may be down, or Page Keeper may no longer be allowed to reach it.");
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+// Change one page in storage without disturbing edits made elsewhere in the meantime.
+async function savePage(id, change) {
+  var pages = (await get("pages")).pages || {};
+  if (!pages[id]) return null;
+  change(pages[id]);
+  await set({ pages: pages });
+  return pages[id];
+}
+
+async function watchStart(id) {
+  var pages = (await get("pages")).pages || {}, p = pages[id];
+  if (!p) return { ok: false, error: "That page is no longer kept." };
+  try {
+    var got = await fetchPage(p.url);
+    Core.startWatch(p, got, Date.now());
+    await set({ pages: pages });
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// Look at every watched page whose turn it is (or all of them when `all` is set).
+async function watchRun(all) {
+  if (!WATCH || busy) return { ok: false, error: "Page Keeper is busy with another page. Try again in a moment." };
+  var s = (await get("settings")).settings || {};
+  var pages = (await get("pages")).pages || {}, now = Date.now();
+  var due = Core.watchDue(pages, all ? Infinity : now, s.watchEvery);
+  var tally = { checked: 0, changed: 0, failed: 0, held: 0 };
+  if (!due.length) return { ok: true, tally: tally };
+  if (!s.apiKey) return { ok: false, error: "Save an API key first." };
+  busy = true;
+  var awake = setInterval(function () { chrome.runtime.getPlatformInfo().then(function () {}, function () {}); }, 20000);
+  try {
+    for (var i = 0; i < due.length; i++) {
+      var id = due[i], page = ((await get("pages")).pages || {})[id];
+      if (!page || !page.watch || !page.watch.on) continue;
+      tally.checked++;
+      try {
+        var got = await fetchPage(page.url), held = false;
+        var out = await Core.checkWatched(page, got, async function (body) {
+          var count = (await get("auto")).auto, ok = Core.autoAllowed(count, Date.now());
+          if (!ok.ok) { held = true; throw new Error("held"); }
+          await set({ auto: ok.count });
+          return ask(s.apiKey, body);
+        }, Date.now()).catch(function (e) { if (held) return "held"; throw e; });
+        if (out === "held") { tally.held++; continue; }   // left as it was, so it is looked at again tomorrow
+        if (out === "changed") tally.changed++;
+        var fresh = page;
+        await savePage(id, function (p) { p.watch = fresh.watch; p.reviews = fresh.reviews; });
+      } catch (e) {
+        tally.failed++;
+        var msg = e && e.message ? e.message : "Something went wrong.";
+        await savePage(id, function (p) { if (p.watch) { p.watch.error = msg; p.watch.checked = Date.now(); } });
+      }
+    }
+  } finally { clearInterval(awake); busy = false; }
+  var said = tally.changed ? tally.changed + (tally.changed === 1 ? " watched page has" : " watched pages have") + " changed. Look for the Changed tag." : "";
+  if (tally.held) said += (said ? " " : "") + tally.held + " changed but were not reviewed, because " + Core.AUTO_CAP + " reviews without the hotkey is the most allowed in one day.";
+  if (said) await status(said, "good"); else await status("", "quiet");
+  return { ok: true, tally: tally };
+}
+
+if (WATCH) {
+  chrome.alarms.onAlarm.addListener(function (a) { if (a.name === "watch") watchRun(false); });
+  chrome.alarms.get("watch").then(function (a) { if (!a) chrome.alarms.create("watch", { delayInMinutes: 5, periodInMinutes: 60 }); });
+}
+
 chrome.commands.onCommand.addListener(function (command, tab) {
   if (command === "keep-page") keep(tab);
 });
@@ -116,7 +204,12 @@ chrome.runtime.onMessage.addListener(function (msg, sender, reply) {
   if (msg && msg.type === "keep") {
     chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(function (tabs) { keep(tabs[0]); });
     reply({ ok: true });
+    return;
   }
+  // The kept-pages screen asks for these and waits for the answer.
+  if (msg && msg.type === "watchStart") { watchStart(msg.id).then(reply); return true; }
+  if (msg && msg.type === "watchNow") { watchRun(true).then(reply); return true; }
+  if (msg && msg.type === "badge") { status("", "quiet").then(function () { reply({ ok: true }); }); return true; }
 });
 
 chrome.runtime.onInstalled.addListener(function (d) {

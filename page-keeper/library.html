@@ -54,7 +54,13 @@
   <h2>Settings</h2>
   <p><button id="shortcuts">Change the hotkey</button> <button id="backup">Save a backup file</button> <button id="restore">Restore from a backup file</button> <button id="changeKey">Change the API key</button> <button id="forgetKey">Remove the API key</button></p>
   <input id="file" type="file" accept=".json,application/json" hidden>
-  <p class="k">What you keep stays in this browser on this computer. A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, and nowhere else. Summaries are written by Claude and can be wrong: check the page itself before relying on a number.</p>
+  <div id="watchSet" class="card" hidden>
+    <h3>Watched pages</h3>
+    <p><label>Look for changes <select id="watchEvery"></select></label> <button id="watchNow">Check watched pages now</button></p>
+    <p class="k" id="watchSaid"></p>
+    <p class="k">To watch a page, open it in the list above and tick "Watch this page for changes". Firefox has to be running for pages to be checked. A watched page is fetched signed out, so pages that need a sign-in, or that build themselves with scripts, can't be watched. Claude is asked only when a page's words differ from last time, and that costs the same as pressing the hotkey; at most 20 such reviews are made in one day.</p>
+  </div>
+  <p class="k">What you keep stays in this browser on this computer. A page's text goes to Anthropic's Claude service only when you press the hotkey or the button on that page, or when a page you chose to watch has changed, and nowhere else. Summaries are written by Claude and can be wrong: check the page itself before relying on a number.</p>
 </footer>
 <script src="core.js"></script>
 <script src="library.js"></script>
