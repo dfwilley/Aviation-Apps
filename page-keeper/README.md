@@ -10,6 +10,8 @@ A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and 
 - **Every different web address is kept as its own page**, even when only the end of the address differs.
 - **Press the hotkey on a page you kept before** (the very same address) and it is reviewed again. If the page reads exactly the same, nothing is sent. If it has changed, Claude says what is different, and the earlier reviews stay (the newest ten).
 - **Sort by** puts the list in order of date reviewed, title, website or date first kept. **Group by** puts the pages under headings: your own groups, the website, or the month first kept. Both choices are remembered.
+- **Show** narrows the list to the pages in one of your groups (or the ones in no group). Search, Select all shown and the count then cover only that group. The choice is remembered; pick All pages to see everything again.
+- **Shift-click** to select quickly: click one page, hold Shift and click another, and every page between them is ticked. Shift-clicking a page starts selecting even if you haven't pressed Select pages.
 - **Your own groups:** open a page and type a name in the Group box (names you already use are offered), or tick several pages and press Put in a group.
 - **Select pages** on the list shows a tick box on every page: tick the ones you want (or search first and press Select all shown), then Put in a group or Delete selected.
 - **My notes** on each page, and a backup file you can save and restore.

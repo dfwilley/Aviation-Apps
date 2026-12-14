@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.3";
+  var VERSION = "1.4";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -329,6 +329,38 @@
     return order.map(function (k) { return { name: map[k].name || (by === "mine" ? "Not in a group" : "Other"), items: map[k].items }; });
   }
 
+  // "Show" menu: which pages the list is narrowed to. "all" is everything, "none" is pages in no group,
+  // and "g:<name in small letters>" is one of the owner's groups.
+  function showKey(name) { return "g:" + cleanGroup(name).toLowerCase(); }
+
+  // The choices for the Show menu. A remembered choice whose group no longer exists falls back to "all".
+  function showChoices(pages, chosen) {
+    var out = [{ key: "all", name: "All pages" }];
+    var names = groupNames(pages), loose = false;
+    Object.keys(pages).forEach(function (id) { if (!cleanGroup(pages[id].group)) loose = true; });
+    names.forEach(function (n) { out.push({ key: showKey(n), name: n }); });
+    if (names.length && loose) out.push({ key: "none", name: "Not in a group" });
+    var ok = out.some(function (c) { return c.key === chosen; });
+    return { choices: out, chosen: ok ? chosen : "all" };
+  }
+
+  function filterShow(found, show) {
+    if (!show || show === "all") return found;
+    return found.filter(function (f) {
+      var g = cleanGroup(f.page.group);
+      return show === "none" ? !g : showKey(g) === show;
+    });
+  }
+
+  // Shift-click: every page from the last one clicked to this one, in the order they are listed.
+  // If the last one clicked is no longer listed, just this one.
+  function rangeIds(shown, fromId, toId) {
+    var a = shown.indexOf(fromId), b = shown.indexOf(toId);
+    if (b < 0) return [];
+    if (a < 0) return [toId];
+    return shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+
   // Take several pages out at once. Gives back how many were really there.
   function removePages(pages, ids) {
     var n = 0;
@@ -346,7 +378,7 @@
     normUrl: normUrl, site: site, cleanText: cleanText, clip: clip, prepare: prepare, buildRequest: buildRequest, headers: headers,
     parseSSE: parseSSE, collect: collect, readAnswer: readAnswer, errorText: errorText, findByUrl: findByUrl, review: review,
     latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, SORTS: SORTS, GROUPS: GROUPS, cleanGroup: cleanGroup, groupNames: groupNames,
-    setGroup: setGroup, sortFound: sortFound, groupFound: groupFound, dateText: dateText };
+    setGroup: setGroup, showKey: showKey, showChoices: showChoices, filterShow: filterShow, rangeIds: rangeIds, sortFound: sortFound, groupFound: groupFound, dateText: dateText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PKCore = api;
 })(typeof self !== "undefined" ? self : this);

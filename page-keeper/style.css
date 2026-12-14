@@ -47,3 +47,5 @@ select, input[type=text] { font: inherit; padding: .35rem .5rem; border-radius: 
 input[type=text] { width: 100%; box-sizing: border-box; margin-top: .3rem; }
 .grouphead { margin: 1.1rem 0 .1rem; padding-bottom: .2rem; border-bottom: 1px solid var(--line); }
 .tag.grp { background: var(--blue); }
+.row.picking { user-select: none; }
+#show { max-width: 16rem; }

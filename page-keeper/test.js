@@ -303,6 +303,38 @@ test("a page keeps its group through a second review and through a backup", asyn
   assert.ok(!("group" in noGroup.p1));
 });
 
+test("Show narrows the list to one group, to pages in no group, or to everything", () => {
+  const pages = many();
+  const sc = Core.showChoices(pages, "g:bulletins");
+  assert.deepStrictEqual(sc.choices.map((c) => c.key + "=" + c.name), ["all=All pages", "g:airports=Airports", "g:bulletins=Bulletins", "none=Not in a group"]);
+  assert.strictEqual(sc.chosen, "g:bulletins");
+  const found = Core.sortFound(Core.search(pages, ""), "title", false);
+  assert.strictEqual(idsOf(Core.filterShow(found, "g:bulletins")), "ba");
+  assert.strictEqual(idsOf(Core.filterShow(found, "g:airports")), "d");
+  assert.strictEqual(idsOf(Core.filterShow(found, "none")), "c");
+  assert.strictEqual(idsOf(Core.filterShow(found, "all")), "bdca");
+  assert.strictEqual(idsOf(Core.filterShow(found, undefined)), "bdca");
+  assert.strictEqual(idsOf(Core.filterShow(Core.search(pages, "zebra"), "g:airports")), "");
+});
+
+test("a remembered group that no longer exists falls back to all pages; no groups means no extra choices", () => {
+  const pages = many();
+  assert.strictEqual(Core.showChoices(pages, "g:gone").chosen, "all");
+  Core.setGroup(pages, ["c"], "Airports");
+  assert.ok(!Core.showChoices(pages, "none").choices.some((c) => c.key === "none"));
+  assert.strictEqual(Core.showChoices(pages, "none").chosen, "all");
+  assert.deepStrictEqual(Core.showChoices(sample(), "all").choices.map((c) => c.key), ["all"]);
+});
+
+test("shift-click takes every page between the last one clicked and this one, either direction", () => {
+  const shown = ["a", "b", "c", "d", "e"];
+  assert.deepStrictEqual(Core.rangeIds(shown, "b", "d"), ["b", "c", "d"]);
+  assert.deepStrictEqual(Core.rangeIds(shown, "d", "a"), ["a", "b", "c", "d"]);
+  assert.deepStrictEqual(Core.rangeIds(shown, "c", "c"), ["c"]);
+  assert.deepStrictEqual(Core.rangeIds(shown, "gone", "c"), ["c"]);
+  assert.deepStrictEqual(Core.rangeIds(shown, "a", "gone"), []);
+});
+
 // ---------- the add-on's own files ----------
 const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
 

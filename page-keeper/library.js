@@ -4,7 +4,7 @@
   var Core = self.PKCore;
   var pages = {}, settings = {}, openId = null, noteTimer = null;
   // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
-  var picking = false, picked = {}, shown = [];
+  var picking = false, picked = {}, shown = [], anchor = null;
   var $ = function (id) { return document.getElementById(id); };
 
   // Make an element; text always goes in as text, never as HTML, because it comes from web pages.
@@ -45,17 +45,23 @@
   function renderList() {
     var total = Object.keys(pages).length;
     var searching = !!$("q").value.trim();
-    var found = Core.sortFound(Core.search(pages, $("q").value), settings.sort, searching);
+    var sc = Core.showChoices(pages, settings.show);
+    var found = Core.filterShow(Core.sortFound(Core.search(pages, $("q").value), settings.sort, searching), sc.chosen);
     var list = $("list");
+    var showSel = $("show");
+    showSel.textContent = "";
+    sc.choices.forEach(function (c) { var o = el("option", null, c.name); o.value = c.key; showSel.appendChild(o); });
+    showSel.value = sc.chosen;
+    var narrowed = sc.chosen !== "all";
     $("views").hidden = !total;
     $("sort").value = Core.SORTS[settings.sort] ? settings.sort : "newest";
     $("groupBy").value = Core.GROUPS[settings.groupBy] ? settings.groupBy : "none";
     list.textContent = "";
-    $("count").textContent = total ? ($("q").value.trim() ? found.length + " of " + total + " pages" : total + (total === 1 ? " page kept" : " pages kept")) : "";
+    $("count").textContent = total ? (searching || narrowed ? found.length + " of " + total + " pages" : total + (total === 1 ? " page kept" : " pages kept")) : "";
     $("empty").hidden = found.length > 0;
-    $("empty").textContent = total ? "Nothing you have kept has those words." :
+    $("empty").textContent = total ? (narrowed ? (searching ? "Nothing in this group has those words. Choose All pages under Show to search everything." : "No pages here.") : "Nothing you have kept has those words.") :
       "Nothing kept yet. Go to a web page you want to remember and press the hotkey, or click the Page Keeper button in the toolbar.";
-    shown = found.map(function (f) { return f.page.id; });
+    shown = [];
     // A page deleted elsewhere, or all of them gone, must not stay ticked.
     Object.keys(picked).forEach(function (id) { if (!pages[id]) delete picked[id]; });
     if (!total) picking = false;
@@ -69,10 +75,10 @@
       }
       var ul = el("ul", "list");
       list.appendChild(ul);
-      g.items.forEach(function (f) { ul.appendChild(rowFor(f)); });
+      g.items.forEach(function (f) { shown.push(f.page.id); ul.appendChild(rowFor(f)); });
     });
     var n = Object.keys(picked).length;
-    $("pickCount").textContent = n ? n + " selected" : "Click the pages you want";
+    $("pickCount").textContent = n ? n + " selected" : "Click the pages you want. Hold Shift and click to take a run of them.";
     $("pickDelete").disabled = $("pickGroup").disabled = !n;
     $("pickDelete").textContent = n ? "Delete selected (" + n + ")" : "Delete selected";
   }
@@ -97,9 +103,15 @@
       words.appendChild(meta);
       words.appendChild(el("span", "sum", f.snippet || r.summary));
       b.appendChild(words);
-      b.addEventListener("click", function () {
+      // Holding Shift while clicking would otherwise highlight the words in between.
+      b.addEventListener("mousedown", function (e) { if (e.shiftKey) e.preventDefault(); });
+      b.addEventListener("click", function (e) {
+        // Shift-click ticks every page from the last one clicked to this one, and starts selecting if it wasn't on.
+        if (e.shiftKey && !picking) { picking = true; picked = {}; anchor = null; }
         if (picking) {
-          if (picked[p.id]) delete picked[p.id]; else picked[p.id] = true;
+          if (e.shiftKey && anchor) Core.rangeIds(shown, anchor, p.id).forEach(function (id) { picked[id] = true; });
+          else if (picked[p.id]) delete picked[p.id]; else picked[p.id] = true;
+          anchor = p.id;
           renderList();
           return;
         }
@@ -215,9 +227,10 @@
     chrome.storage.local.set({ pages: pages }).then(render);
   });
 
-  $("pick").addEventListener("click", function () { picking = true; picked = {}; renderList(); });
-  $("pickDone").addEventListener("click", function () { picking = false; picked = {}; renderList(); });
-  $("pickNone").addEventListener("click", function () { picked = {}; renderList(); });
+  $("pick").addEventListener("click", function () { picking = true; picked = {}; anchor = null; renderList(); });
+  $("pickDone").addEventListener("click", function () { picking = false; picked = {}; anchor = null; renderList(); });
+  $("pickNone").addEventListener("click", function () { picked = {}; anchor = null; renderList(); });
+  $("show").addEventListener("change", function () { settings.show = $("show").value; chrome.storage.local.set({ settings: settings }); renderList(); });
   // "All shown" means the pages in the list right now, so a search can be used to pick a group.
   $("pickAll").addEventListener("click", function () { shown.forEach(function (id) { picked[id] = true; }); renderList(); });
   $("pickDelete").addEventListener("click", function () {

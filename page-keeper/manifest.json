@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Page Keeper",
   "short_name": "Page Keeper",
-  "version": "1.3",
+  "version": "1.4",
   "description": "Press a hotkey and Claude reviews the web page you are on, then keeps a summary and the key points so you can find them later.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvn5uCTDmrVK2P1TAzxya7eqBAXMrytNH9df5FwOxE8Dx2f7IowL2j/jM9WxKkgaIzaSgvC7gXwxNYYTUd4buI3ubHst46BXVOourFX5mxztI+cJ+LyEXgcIUbhcUG4SyaqEtYgnFse1PPO61YQSiGXtSrUUxJxZG53EEe45Ho55D+tr9kMWCav8XYhGQRVQt54zx4ZO4GuqblI9htD/A1n/6EX6+6T88BwVpo30ZLSfXZzeasQFT2d/CtRYyUzwD+LRmcA+pkOOg+EbPEXmha8fUii/Ua4nylnVmkyyy5frlzGZhFAhx+VXMFRi4AO2DcCFTmuWDDm644PSdzTiprQIDAQAB",
   "minimum_chrome_version": "116",
