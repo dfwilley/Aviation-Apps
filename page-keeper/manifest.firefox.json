@@ -1,0 +1,54 @@
+{
+  "manifest_version": 3,
+  "name": "Page Keeper",
+  "short_name": "Page Keeper",
+  "version": "1.5",
+  "description": "Press a hotkey and Claude reviews the web page you are on, then keeps a summary and the key points so you can find them later.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "page-keeper@aviation-apps",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "websiteContent"
+        ]
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Page Keeper",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "scripts": [
+      "core.js",
+      "background.js"
+    ]
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://api.anthropic.com/*"
+  ],
+  "commands": {
+    "keep-page": {
+      "suggested_key": {
+        "default": "Alt+Shift+K"
+      },
+      "description": "Review and keep the page I am on"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # Page Keeper
 
-A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and Claude reviews the page, then Page Keeper keeps a summary and the facts worth remembering so you can find them later.
+A small add-on for Chrome, Edge or Firefox on the PC. Press a hotkey on any web page and Claude reviews the page, then Page Keeper keeps a summary and the facts worth remembering so you can find them later.
 
 ## What it does
 
@@ -20,7 +20,11 @@ A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and 
 
 An Anthropic API key of your own. This is billed by use and is separate from the Claude app subscription: sign in at the Anthropic Console (platform.claude.com), add a little credit and create a key. An ordinary article costs a few cents; a very long page can cost around 40 cents. The setup screen opens by itself the first time.
 
-## Installing it (once)
+## Installing it in Firefox
+
+Firefox needs different steps, because it only keeps add-ons Mozilla has signed. See [FIREFOX.md](FIREFOX.md).
+
+## Installing it in Chrome or Edge (once)
 
 1. Download [PageKeeper.zip](https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper.zip).
 2. Right-click it, choose **Extract All**, and put the `PageKeeper` folder somewhere it can stay, such as Documents. The browser runs it from that folder, so don't delete it afterwards.
@@ -48,4 +52,4 @@ If Alt+Shift+K does nothing, another program is using it. Open Page Keeper and p
 
 ## For whoever works on the code
 
-`core.js` holds the rules and runs in Node; `background.js` waits for the hotkey; `library.html` and `library.js` are the kept-pages screen. Run `node page-keeper/test.js` (made-up pages and a pretend Claude). `VERSION` in `core.js` must match `version` in `manifest.json`.
+`core.js` holds the rules and runs in Node; `background.js` waits for the hotkey; `library.html` and `library.js` are the kept-pages screen. Run `node page-keeper/test.js` (made-up pages and a pretend Claude). `VERSION` in `core.js` must match `version` in `manifest.json` and `manifest.firefox.json` (the Firefox build uses the second one, renamed).

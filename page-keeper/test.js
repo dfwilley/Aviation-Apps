@@ -349,6 +349,30 @@ test("the manifest matches the code and asks for no more than it needs", () => {
   files.forEach((f) => assert.ok(fs.existsSync(here(f)), f + " is missing"));
 });
 
+test("the Firefox manifest says the same as the Chrome and Edge one, apart from what Firefox needs", () => {
+  const fx = JSON.parse(fs.readFileSync(here("manifest.firefox.json"), "utf8"));
+  ["manifest_version", "name", "version", "description", "icons", "action", "permissions", "host_permissions", "commands"].forEach((k) => {
+    assert.deepStrictEqual(fx[k], manifest[k], k + " differs between the two manifests");
+  });
+  assert.deepStrictEqual(fx.background, { scripts: ["core.js", "background.js"] });
+  assert.ok(!("key" in fx) && !("minimum_chrome_version" in fx));
+  const gecko = fx.browser_specific_settings.gecko;
+  assert.strictEqual(gecko.id, "page-keeper@aviation-apps");
+  // The add-on sends the text of a web page to Claude, and Mozilla requires that to be declared.
+  assert.deepStrictEqual(gecko.data_collection_permissions, { required: ["websiteContent"] });
+  assert.ok(!("browser_specific_settings" in manifest), "Chrome shows a warning for keys it does not know");
+});
+
+test("the code works whether the browser calls its functions chrome or browser", () => {
+  ["library.js", "popup.js", "background.js"].forEach((f) => {
+    const src = fs.readFileSync(here(f), "utf8");
+    assert.ok(/var chrome = self\.browser \|\| self\.chrome;/.test(src), f);
+    // Firefox's "browser" functions answer with a promise and refuse a call-back function.
+    assert.ok(!/chrome\.(commands|runtime|tabs|storage\.local|scripting|action)\.\w+\((?:[^()]*,\s*)?function/.test(src.replace(/\.addListener\(function/g, ".addListener(")), f + " passes a call-back");
+  });
+  assert.ok(/typeof importScripts === "function"/.test(fs.readFileSync(here("background.js"), "utf8")));
+});
+
 test("the screens load only their own files and never build HTML from page text", () => {
   ["library.html", "popup.html"].forEach((f) => {
     const html = fs.readFileSync(here(f), "utf8");
@@ -378,7 +402,7 @@ function pretendBrowser(opts) {
     } },
     action: { setBadgeText: async (o) => { seen.badge.push(o.text); }, setBadgeBackgroundColor: async () => {} },
     tabs: { create: async (o) => { seen.opened.push(o.url); }, query: async () => [{ id: 7 }] },
-    runtime: { getURL: (p) => "chrome-extension://made-up/" + p, getPlatformInfo: (cb) => cb({}), onMessage: hook("message"), onInstalled: hook("installed") },
+    runtime: { getURL: (p) => "chrome-extension://made-up/" + p, getPlatformInfo: async () => ({}), onMessage: hook("message"), onInstalled: hook("installed") },
     commands: { onCommand: hook("command") }
   };
   const fetch = async (url, init) => {

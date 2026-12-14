@@ -2,6 +2,8 @@
 (function () {
   "use strict";
   var Core = self.PKCore;
+  var chrome = self.browser || self.chrome;   // Firefox says "browser", Chrome and Edge say "chrome"
+  var FIREFOX = /Firefox\//.test(navigator.userAgent);
   var pages = {}, settings = {}, openId = null, noteTimer = null;
   // Picking several pages to delete: `picking` is on while the tick boxes show, `picked` holds the ticked page ids.
   var picking = false, picked = {}, shown = [], anchor = null;
@@ -248,6 +250,8 @@
     if (!/^sk-ant-\S{20,}$/.test(k)) { alert("That doesn't look like an Anthropic API key. It starts with sk-ant- and is one long run of letters and numbers."); return; }
     settings.apiKey = k;
     $("key").value = "";
+    // Firefox may not have allowed the add-on to reach Claude's service at install; ask now, while the button press counts as permission to ask.
+    try { chrome.permissions.request({ origins: ["https://api.anthropic.com/*"] }).catch(function () {}); } catch (e) { /* already allowed */ }
     history.replaceState(null, "", location.pathname);
     chrome.storage.local.set({ settings: settings }).then(render);
   });
@@ -259,6 +263,12 @@
   });
 
   $("shortcuts").addEventListener("click", function () {
+    if (FIREFOX) {
+      // Firefox does not let an add-on open its own settings pages by address.
+      if (chrome.commands.openShortcutSettings) { chrome.commands.openShortcutSettings(); return; }
+      alert("To change the hotkey in Firefox: open the menu, choose Add-ons and themes, click the gear at the top right, then Manage Extension Shortcuts.");
+      return;
+    }
     var edge = /Edg\//.test(navigator.userAgent);
     chrome.tabs.create({ url: (edge ? "edge" : "chrome") + "://extensions/shortcuts" });
   });
@@ -293,7 +303,7 @@
     if (ch.pages || ch.settings) render();
   });
 
-  chrome.commands.getAll(function (list) {
+  chrome.commands.getAll().then(function (list) {
     var c = (list || []).filter(function (x) { return x.name === "keep-page"; })[0];
     $("hotkey").textContent = c && c.shortcut
       ? "On any web page, press " + c.shortcut + " and Claude reviews it and keeps it here. Highlight part of a page first to keep just that part."

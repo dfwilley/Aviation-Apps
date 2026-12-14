@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.4";
+  var VERSION = "1.5";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.

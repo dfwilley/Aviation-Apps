@@ -1,8 +1,12 @@
 // Page Keeper: the part that runs behind the scenes. It waits for the hotkey (or the button in the
 // toolbar pop-up), reads the text of the page in front of you, sends it to Claude with your own key,
 // and files the summary. Nothing is read until you ask.
-importScripts("core.js");
+// Chrome and Edge run this file by itself, so it fetches core.js here. Firefox loads core.js first
+// (see manifest.firefox.json) and has no importScripts in this kind of script.
+if (typeof importScripts === "function") importScripts("core.js");
 var Core = self.PKCore;
+// Firefox calls the browser's functions "browser"; Chrome and Edge call them "chrome". Both answer with promises.
+var chrome = self.browser || self.chrome;
 
 function get(keys) { return chrome.storage.local.get(keys); }
 function set(obj) { return chrome.storage.local.set(obj); }
@@ -77,7 +81,7 @@ async function keep(tab) {
   if (!s.apiKey) { await chrome.tabs.create({ url: chrome.runtime.getURL("library.html#setup") }); return; }
   busy = true;
   // Chrome puts an idle helper to sleep; a small call every 20 seconds keeps this one awake while it works.
-  var awake = setInterval(function () { chrome.runtime.getPlatformInfo(function () {}); }, 20000);
+  var awake = setInterval(function () { chrome.runtime.getPlatformInfo().then(function () {}, function () {}); }, 20000);
   try {
     var raw;
     try {

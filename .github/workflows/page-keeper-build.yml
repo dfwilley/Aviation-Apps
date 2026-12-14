@@ -1,8 +1,9 @@
 name: Page Keeper - tests and download file
 
 # Runs the checks on every branch. On main it also zips the add-on and replaces the fixed
-# release, so the download link never changes:
-# https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper.zip
+# release, so the download links never change:
+# https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper.zip (Chrome and Edge)
+# https://github.com/dfwilley/Aviation-Apps/releases/download/page-keeper-latest/PageKeeper-Firefox.zip (Firefox, unsigned)
 on:
   push:
     branches: ['**']
@@ -28,12 +29,18 @@ jobs:
         run: |
           mkdir -p out/PageKeeper
           cp -r page-keeper/manifest.json page-keeper/*.js page-keeper/*.html page-keeper/*.css page-keeper/icons out/PageKeeper/
-          rm out/PageKeeper/test.js
-          cd out && zip -r PageKeeper.zip PageKeeper
+          rm out/PageKeeper/test.js out/PageKeeper/manifest.firefox.json
+          (cd out && zip -r PageKeeper.zip PageKeeper)
+          # Firefox: its own manifest, and the files at the top of the zip, which is how Mozilla wants it for signing.
+          cp -r out/PageKeeper out/firefox
+          cp page-keeper/manifest.firefox.json out/firefox/manifest.json
+          (cd out/firefox && zip -r ../PageKeeper-Firefox.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: PageKeeper
-          path: out/PageKeeper.zip
+          path: |
+            out/PageKeeper.zip
+            out/PageKeeper-Firefox.zip
       - name: Publish the download
         if: github.ref == 'refs/heads/main'
         env:
@@ -41,14 +48,16 @@ jobs:
         run: |
           TAG=page-keeper-latest
           VERSION=$(node -p "require('./page-keeper/manifest.json').version")
-          TITLE="Page Keeper $VERSION for Chrome and Edge (newest)"
-          NOTES="Unzip, then load the PageKeeper folder in Chrome or Edge. Steps: https://github.com/${GITHUB_REPOSITORY}/blob/main/page-keeper/README.md
+          TITLE="Page Keeper $VERSION for Chrome, Edge and Firefox (newest)"
+          NOTES="Chrome or Edge: unzip PageKeeper.zip, then load the PageKeeper folder. Steps: https://github.com/${GITHUB_REPOSITORY}/blob/main/page-keeper/README.md
+
+          Firefox: PageKeeper-Firefox.zip is unsigned. Steps: https://github.com/${GITHUB_REPOSITORY}/blob/main/page-keeper/FIREFOX.md
 
           This release is replaced by every new build, so the download link never changes:
           https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/PageKeeper.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" out/PageKeeper.zip --clobber
+            gh release upload "$TAG" out/PageKeeper.zip out/PageKeeper-Firefox.zip --clobber
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest=false
           else
-            gh release create "$TAG" out/PageKeeper.zip --title "$TITLE" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
+            gh release create "$TAG" out/PageKeeper.zip out/PageKeeper-Firefox.zip --title "$TITLE" --notes "$NOTES" --latest=false --target "$GITHUB_SHA"
           fi
