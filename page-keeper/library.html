@@ -27,18 +27,23 @@
 
 <section id="listView">
   <p><input id="q" type="search" placeholder="Search everything you have kept" aria-label="Search"></p>
+  <div class="bar views" id="views" hidden>
+    <label>Sort by <select id="sort"></select></label>
+    <label>Group by <select id="groupBy"></select></label>
+  </div>
   <div class="bar">
     <p class="k" id="count"></p>
-    <button id="pick" hidden>Select pages to delete</button>
+    <button id="pick" hidden>Select pages</button>
   </div>
   <div class="bar pickbar" id="pickBar" hidden>
     <span id="pickCount"></span>
     <button id="pickAll">Select all shown</button>
     <button id="pickNone">Clear</button>
+    <button id="pickGroup">Put in a group</button>
     <button id="pickDelete" class="danger">Delete selected</button>
     <button id="pickDone">Cancel</button>
   </div>
-  <ul id="list" class="list"></ul>
+  <div id="list"></div>
   <p id="empty" class="card" hidden></p>
 </section>
 

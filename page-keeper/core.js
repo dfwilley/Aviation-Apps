@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.2";
+  var VERSION = "1.3";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -241,6 +241,7 @@
       out[key] = { id: key, url: normUrl(p.url), title: String(p.title || p.url).slice(0, 300), first: Number(p.first) || reviews[reviews.length - 1].at,
         checked: Number(p.checked) || reviews[0].at, note: typeof p.note === "string" ? p.note : "", text: typeof p.text === "string" ? p.text.slice(0, MAX_CHARS) : "",
         selection: !!p.selection, reviews: reviews };
+      if (cleanGroup(p.group)) out[key].group = cleanGroup(p.group);
     });
     return out;
   }
@@ -256,6 +257,76 @@
       t.id = key; out[key] = t; n++;
     });
     return { pages: out, added: n };
+  }
+
+  var SORTS = { newest: "Newest reviewed first", oldest: "Oldest reviewed first", title: "Title, A to Z", site: "Website, A to Z", kept: "First kept, newest first" };
+  var GROUPS = { none: "No grouping", mine: "My groups", site: "Website", month: "Month first kept" };
+
+  // A group name as the owner typed it, tidied: one line, no doubled spaces, at most 60 characters.
+  function cleanGroup(name) {
+    return String(name == null ? "" : name).replace(/\s+/g, " ").trim().slice(0, 60);
+  }
+
+  // Every group name in use, A to Z. Names differing only in capitals count as one (the first spelling wins).
+  function groupNames(pages) {
+    var seen = {};
+    Object.keys(pages).forEach(function (id) {
+      var g = cleanGroup(pages[id].group);
+      if (g && !seen[g.toLowerCase()]) seen[g.toLowerCase()] = g;
+    });
+    return Object.keys(seen).sort().map(function (k) { return seen[k]; });
+  }
+
+  // Put several pages in a group ("" takes them out of any group). Gives back how many changed.
+  function setGroup(pages, ids, name) {
+    var g = cleanGroup(name), n = 0;
+    var same = groupNames(pages).filter(function (x) { return x.toLowerCase() === g.toLowerCase(); })[0];
+    if (same) g = same;
+    (ids || []).forEach(function (id) {
+      if (!Object.prototype.hasOwnProperty.call(pages, id)) return;
+      if (cleanGroup(pages[id].group) !== g) n++;
+      if (g) pages[id].group = g; else delete pages[id].group;
+    });
+    return n;
+  }
+
+  function byText(a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0; }
+
+  // Put what search() found in the chosen order. With words in the search box and the usual order chosen,
+  // the best matches stay first.
+  function sortFound(found, sort, searching) {
+    var out = found.slice();
+    var newest = function (a, b) { return b.page.checked - a.page.checked; };
+    if (sort === "oldest") out.sort(function (a, b) { return a.page.checked - b.page.checked; });
+    else if (sort === "title") out.sort(function (a, b) { return byText(a.page.title, b.page.title) || newest(a, b); });
+    else if (sort === "site") out.sort(function (a, b) { return byText(site(a.page.url), site(b.page.url)) || byText(a.page.title, b.page.title); });
+    else if (sort === "kept") out.sort(function (a, b) { return b.page.first - a.page.first; });
+    else if (!searching) out.sort(newest);
+    return out;
+  }
+
+  // Split a sorted list under headings. The order inside each heading is the order given.
+  function groupFound(found, by) {
+    if (by !== "mine" && by !== "site" && by !== "month") return [{ name: "", items: found }];
+    var map = {}, order = [];
+    found.forEach(function (f) {
+      var p = f.page, key, name;
+      if (by === "mine") { name = cleanGroup(p.group); key = name.toLowerCase(); }
+      else if (by === "site") { name = site(p.url); key = name.toLowerCase(); }
+      else {
+        var d = new Date(p.first);
+        key = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2);
+        name = d.toLocaleDateString("en-US", { year: "numeric", month: "long" });
+      }
+      if (!map[key]) { map[key] = { name: name, key: key, items: [] }; order.push(key); }
+      map[key].items.push(f);
+    });
+    order.sort(function (a, b) {
+      if (by === "month") return a < b ? 1 : a > b ? -1 : 0;
+      if (a === "" || b === "") return a === b ? 0 : a === "" ? 1 : -1;   // pages in no group go last
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+    return order.map(function (k) { return { name: map[k].name || (by === "mine" ? "Not in a group" : "Other"), items: map[k].items }; });
   }
 
   // Take several pages out at once. Gives back how many were really there.
@@ -274,7 +345,8 @@
   var api = { VERSION: VERSION, MODEL: MODEL, API_URL: API_URL, MAX_CHARS: MAX_CHARS, KEEP_REVIEWS: KEEP_REVIEWS, SCHEMA: SCHEMA,
     normUrl: normUrl, site: site, cleanText: cleanText, clip: clip, prepare: prepare, buildRequest: buildRequest, headers: headers,
     parseSSE: parseSSE, collect: collect, readAnswer: readAnswer, errorText: errorText, findByUrl: findByUrl, review: review,
-    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, dateText: dateText };
+    latest: latest, search: search, makeBackup: makeBackup, readBackup: readBackup, mergePages: mergePages, removePages: removePages, SORTS: SORTS, GROUPS: GROUPS, cleanGroup: cleanGroup, groupNames: groupNames,
+    setGroup: setGroup, sortFound: sortFound, groupFound: groupFound, dateText: dateText };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PKCore = api;
 })(typeof self !== "undefined" ? self : this);

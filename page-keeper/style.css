@@ -41,3 +41,9 @@ button:disabled { opacity: .45; cursor: default; }
 .row.picking input { width: 1.15rem; height: 1.15rem; margin: .25rem 0 0; flex: none; pointer-events: none; accent-color: var(--blue); }
 .row.picked { border-color: var(--blue); background: rgba(31,95,168,.12); }
 .row .words { min-width: 0; flex: 1; }
+.views { justify-content: flex-start; gap: .4rem 1.2rem; margin: .6rem 0 .2rem; }
+.views label, .card label { font-size: .9rem; }
+select, input[type=text] { font: inherit; padding: .35rem .5rem; border-radius: .5rem; border: 1px solid var(--line); background: Canvas; color: inherit; }
+input[type=text] { width: 100%; box-sizing: border-box; margin-top: .3rem; }
+.grouphead { margin: 1.1rem 0 .1rem; padding-bottom: .2rem; border-bottom: 1px solid var(--line); }
+.tag.grp { background: var(--blue); }

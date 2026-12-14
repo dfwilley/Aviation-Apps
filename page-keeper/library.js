@@ -44,8 +44,12 @@
 
   function renderList() {
     var total = Object.keys(pages).length;
-    var found = Core.search(pages, $("q").value);
+    var searching = !!$("q").value.trim();
+    var found = Core.sortFound(Core.search(pages, $("q").value), settings.sort, searching);
     var list = $("list");
+    $("views").hidden = !total;
+    $("sort").value = Core.SORTS[settings.sort] ? settings.sort : "newest";
+    $("groupBy").value = Core.GROUPS[settings.groupBy] ? settings.groupBy : "none";
     list.textContent = "";
     $("count").textContent = total ? ($("q").value.trim() ? found.length + " of " + total + " pages" : total + (total === 1 ? " page kept" : " pages kept")) : "";
     $("empty").hidden = found.length > 0;
@@ -57,7 +61,23 @@
     if (!total) picking = false;
     $("pick").hidden = !total || picking;
     $("pickBar").hidden = !picking;
-    found.forEach(function (f) {
+    Core.groupFound(found, settings.groupBy).forEach(function (g) {
+      if (g.name) {
+        var h = el("h3", "grouphead", g.name);
+        h.appendChild(el("span", "k", " " + g.items.length));
+        list.appendChild(h);
+      }
+      var ul = el("ul", "list");
+      list.appendChild(ul);
+      g.items.forEach(function (f) { ul.appendChild(rowFor(f)); });
+    });
+    var n = Object.keys(picked).length;
+    $("pickCount").textContent = n ? n + " selected" : "Click the pages you want";
+    $("pickDelete").disabled = $("pickGroup").disabled = !n;
+    $("pickDelete").textContent = n ? "Delete selected (" + n + ")" : "Delete selected";
+  }
+
+  function rowFor(f) {
       var p = f.page, r = Core.latest(p);
       var li = el("li");
       var b = el("button", "row" + (picking ? " picking" : "") + (picked[p.id] ? " picked" : ""));
@@ -72,6 +92,7 @@
       var words = el("span", "words");
       words.appendChild(el("span", "title", p.title));
       var meta = el("span", "k", Core.site(p.url) + " · reviewed " + Core.dateText(r.at));
+      if (p.group && settings.groupBy !== "mine") meta.appendChild(el("span", "tag grp", p.group));
       if (r.changed) meta.appendChild(el("span", "tag", "Changed"));
       words.appendChild(meta);
       words.appendChild(el("span", "sum", f.snippet || r.summary));
@@ -85,12 +106,7 @@
         openId = p.id; render(); window.scrollTo(0, 0);
       });
       li.appendChild(b);
-      list.appendChild(li);
-    });
-    var n = Object.keys(picked).length;
-    $("pickCount").textContent = n ? n + " selected" : "Click the pages to delete";
-    $("pickDelete").disabled = !n;
-    $("pickDelete").textContent = n ? "Delete selected (" + n + ")" : "Delete selected";
+      return li;
   }
 
   function reviewBlock(r, heading) {
@@ -117,7 +133,7 @@
   function renderDetail(p) {
     var d = $("detail");
     // Don't redraw under the user's fingers while a note is being typed.
-    if (!d.hidden && d.dataset.id === p.id && document.activeElement && document.activeElement.id === "note") return;
+    if (!d.hidden && d.dataset.id === p.id && document.activeElement && (document.activeElement.id === "note" || document.activeElement.id === "group")) return;
     d.textContent = "";
     d.dataset.id = p.id;
     $("listView").hidden = true;
@@ -134,6 +150,21 @@
       ". To review it again, open the page and press the hotkey."));
 
     d.appendChild(reviewBlock(p.reviews[0], "Reviewed " + Core.dateText(p.reviews[0].at)));
+
+    var gb = el("div", "card");
+    var gl = el("label", null, "Group ");
+    var gi = el("input");
+    gi.id = "group"; gi.type = "text"; gi.maxLength = 60; gi.value = p.group || ""; gi.placeholder = "None. Type a name, such as Service bulletins";
+    gi.setAttribute("list", "groupList");
+    var dl = el("datalist"); dl.id = "groupList";
+    Core.groupNames(pages).forEach(function (g) { var o = el("option"); o.value = g; dl.appendChild(o); });
+    gi.addEventListener("change", function () {
+      Core.setGroup(pages, [p.id], gi.value);
+      gi.value = p.group || "";
+      chrome.storage.local.set({ pages: pages });
+    });
+    gl.appendChild(gi); gb.appendChild(gl); gb.appendChild(dl);
+    d.appendChild(gb);
 
     var nb = el("div", "card");
     nb.appendChild(el("h3", null, "My notes"));
@@ -165,6 +196,24 @@
   }
 
   $("q").addEventListener("input", renderList);
+
+  Object.keys(Core.SORTS).forEach(function (k) { var o = el("option", null, Core.SORTS[k]); o.value = k; $("sort").appendChild(o); });
+  Object.keys(Core.GROUPS).forEach(function (k) { var o = el("option", null, Core.GROUPS[k]); o.value = k; $("groupBy").appendChild(o); });
+  $("sort").addEventListener("change", function () { settings.sort = $("sort").value; chrome.storage.local.set({ settings: settings }); renderList(); });
+  $("groupBy").addEventListener("change", function () { settings.groupBy = $("groupBy").value; chrome.storage.local.set({ settings: settings }); renderList(); });
+
+  $("pickGroup").addEventListener("click", function () {
+    var ids = Object.keys(picked), n = ids.length;
+    if (!n) return;
+    var names = Core.groupNames(pages);
+    var name = prompt("Group for " + n + (n === 1 ? " page" : " pages") + ". Type a new name or one you already use" +
+      (names.length ? ":\n  " + names.join("\n  ") : ".") + "\n\nLeave it empty to take them out of their group.", "");
+    if (name === null) return;
+    Core.setGroup(pages, ids, name);
+    picking = false; picked = {};
+    if (Core.cleanGroup(name) && settings.groupBy !== "mine") { settings.groupBy = "mine"; chrome.storage.local.set({ settings: settings }); }
+    chrome.storage.local.set({ pages: pages }).then(render);
+  });
 
   $("pick").addEventListener("click", function () { picking = true; picked = {}; renderList(); });
   $("pickDone").addEventListener("click", function () { picking = false; picked = {}; renderList(); });

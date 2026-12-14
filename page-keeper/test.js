@@ -237,6 +237,72 @@ test("several pages are deleted at once; ids that aren't there are ignored", () 
   assert.strictEqual(Core.removePages(pages, []), 0);
 });
 
+function many() {
+  const mk = (id, title, url, first, checked, group) => ({ id, url, title, first, checked, group, note: "", text: "", reviews: [{ at: checked, summary: title + ".", points: [], changed: "" }] });
+  const nov = new Date(2026, 10, 20).getTime(), dec = new Date(2026, 11, 5).getTime();
+  return {
+    a: mk("a", "zebra crossing", "https://www.vans.example/z", nov, 30, "Bulletins"),
+    b: mk("b", "Apple notes", "https://faa.example/a", dec, 10, "  bulletins "),
+    c: mk("c", "Mango prices", "https://faa.example/m", nov + 1000, 20, undefined),
+    d: mk("d", "banana bread", "https://aopa.example/b", dec + 1000, 40, "Airports")
+  };
+}
+const idsOf = (list) => list.map((f) => f.page.id).join("");
+
+test("pages sort by date reviewed, title, website and date first kept", () => {
+  const found = Core.search(many(), "");
+  assert.strictEqual(idsOf(Core.sortFound(found, "newest", false)), "dacb");
+  assert.strictEqual(idsOf(Core.sortFound(found, undefined, false)), "dacb");
+  assert.strictEqual(idsOf(Core.sortFound(found, "oldest", false)), "bcad");
+  assert.strictEqual(idsOf(Core.sortFound(found, "title", false)), "bdca");
+  assert.strictEqual(idsOf(Core.sortFound(found, "site", false)), "dbca");
+  assert.strictEqual(idsOf(Core.sortFound(found, "kept", false)), "dbca");
+  assert.strictEqual(idsOf(found), idsOf(Core.search(many(), "")), "sorting must not disturb the list it was given");
+});
+
+test("with a search typed, the best matches stay first unless another order is chosen", () => {
+  const pages = sample();
+  assert.strictEqual(idsOf(Core.sortFound(Core.search(pages, "brake"), "newest", true)), "p1p2");
+  assert.strictEqual(idsOf(Core.sortFound(Core.search(pages, "brake"), "title", true)), "p1p2");
+  assert.strictEqual(idsOf(Core.sortFound(Core.search(pages, "brake"), "oldest", true)), "p1p2");
+  assert.strictEqual(idsOf(Core.sortFound(Core.search(pages, "brake"), "kept", true)), "p2p1");
+});
+
+test("pages group under my own groups, websites or months, keeping the chosen order inside", () => {
+  const found = Core.sortFound(Core.search(many(), ""), "title", false);
+  const show = (by) => Core.groupFound(found, by).map((g) => g.name + ":" + idsOf(g.items)).join(" | ");
+  assert.strictEqual(show("none"), ":bdca");
+  assert.strictEqual(show(undefined), ":bdca");
+  assert.strictEqual(show("mine"), "Airports:d | bulletins:ba | Not in a group:c");
+  assert.strictEqual(show("site"), "aopa.example:d | faa.example:bc | vans.example:a");
+  assert.strictEqual(show("month"), "December 2026:bd | November 2026:ca");
+});
+
+test("group names are tidied, matched without regard to capitals, and can be set or cleared for several pages", () => {
+  const pages = many();
+  assert.deepStrictEqual(Core.groupNames(pages), ["Airports", "Bulletins"]);
+  assert.strictEqual(Core.cleanGroup("  Service \n  bulletins  "), "Service bulletins");
+  assert.strictEqual(Core.cleanGroup("x".repeat(80)).length, 60);
+  assert.strictEqual(Core.setGroup(pages, ["c", "d", "nope"], "bulletins"), 2);
+  assert.strictEqual(pages.c.group, "Bulletins");
+  assert.strictEqual(pages.d.group, "Bulletins");
+  assert.deepStrictEqual(Core.groupNames(pages), ["Bulletins"]);
+  assert.strictEqual(Core.setGroup(pages, ["a", "c"], "   "), 2);
+  assert.ok(!("group" in pages.a) && !("group" in pages.c));
+});
+
+test("a page keeps its group through a second review and through a backup", async () => {
+  const pages = {};
+  const first = await Core.review(pages, { url: "https://example.com/g", title: "G", text: LONG }, async () => ({ summary: "S", points: [], changed: "" }), 1);
+  Core.setGroup(pages, [first.page.id], "Bulletins");
+  await Core.review(pages, { url: "https://example.com/g", title: "G", text: LONG + " more" }, async () => ({ summary: "S2", points: [], changed: "x" }), 2);
+  assert.strictEqual(pages[first.page.id].group, "Bulletins");
+  const back = Core.readBackup(Core.makeBackup(pages, 3));
+  assert.strictEqual(back[first.page.id].group, "Bulletins");
+  const noGroup = Core.readBackup(Core.makeBackup(sample(), 3));
+  assert.ok(!("group" in noGroup.p1));
+});
+
 // ---------- the add-on's own files ----------
 const manifest = JSON.parse(fs.readFileSync(here("manifest.json"), "utf8"));
 
