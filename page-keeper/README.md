@@ -7,7 +7,8 @@ A small add-on for Chrome or Edge on the PC. Press a hotkey on any web page and 
 - **Hotkey: Alt+Shift+K** (you can change it). Press it on a web page. A small message in the corner says Claude is reading, then that the page was kept. The button in the toolbar does the same thing.
 - **Highlight first** to keep only part of a page (at least a couple of sentences).
 - **Open my kept pages** (from the toolbar button) lists everything, newest first, with a search box that looks through titles, summaries, your notes and the full text of each page.
-- **Press the hotkey on a page you kept before** and it is reviewed again. If the page reads exactly the same, nothing is sent. If it has changed, Claude says what is different, and the earlier reviews stay (the newest ten).
+- **Every different web address is kept as its own page**, even when only the end of the address differs.
+- **Press the hotkey on a page you kept before** (the very same address) and it is reviewed again. If the page reads exactly the same, nothing is sent. If it has changed, Claude says what is different, and the earlier reviews stay (the newest ten).
 - **My notes** on each page, and a backup file you can save and restore.
 
 ## What it needs

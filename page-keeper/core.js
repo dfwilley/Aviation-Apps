@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.0";
+  var VERSION = "1.1";
   var MODEL = "claude-opus-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
   // The most page text sent to Claude in one go. A longer page is cut here and the summary says so.
@@ -31,11 +31,10 @@
     additionalProperties: false
   };
 
-  // Two addresses are the same page if they differ only in the part after # or a final slash.
+  // Every different address is its own page (the owner asked for this, version 1.1). Only an address that is
+  // letter for letter the same counts as a page kept before. Many sites put the page's name after a #.
   function normUrl(url) {
-    var u = String(url || "").trim().replace(/#.*$/, "");
-    if (/^[a-z]+:\/\/[^/]+\/$/i.test(u) || /[^/]\/$/.test(u)) u = u.replace(/\/$/, "");
-    return u;
+    return String(url || "").trim();
   }
 
   function site(url) {

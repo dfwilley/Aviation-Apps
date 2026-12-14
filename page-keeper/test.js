@@ -16,10 +16,13 @@ const here = (f) => path.join(__dirname, f);
 const LONG = "The fuel selector has three positions: left, right and off. ".repeat(5);
 
 // ---------- small rules ----------
-test("same page with or without # and final slash", () => {
-  assert.strictEqual(Core.normUrl("https://example.com/a/#top"), "https://example.com/a");
-  assert.strictEqual(Core.normUrl("https://example.com/"), "https://example.com");
-  assert.strictEqual(Core.normUrl("https://example.com/a?x=1"), "https://example.com/a?x=1");
+test("every different address is its own page", () => {
+  assert.strictEqual(Core.normUrl(" https://example.com/a/#top "), "https://example.com/a/#top");
+  const pages = { p1: { id: "p1", url: "https://example.com/app#/one" } };
+  assert.strictEqual(Core.findByUrl(pages, "https://example.com/app#/one").id, "p1");
+  assert.strictEqual(Core.findByUrl(pages, "https://example.com/app#/two"), null);
+  assert.strictEqual(Core.findByUrl(pages, "https://example.com/app"), null);
+  assert.strictEqual(Core.findByUrl(pages, "https://example.com/app?x=1#/one"), null);
   assert.strictEqual(Core.site("https://www.example.com/a"), "example.com");
 });
 
@@ -123,7 +126,7 @@ test("first review files the page; the same text again is not sent; changed text
   const pages = {};
   let sent = [];
   const ask = (reply) => async (body) => { sent.push(body); return reply; };
-  const raw = { url: "https://example.com/sb-1#top", title: "Service Bulletin 1", text: LONG, selection: "" };
+  const raw = { url: "https://example.com/sb-1", title: "Service Bulletin 1", text: LONG, selection: "" };
 
   const a = await Core.review(pages, raw, ask({ summary: "First.", points: ["p1"], changed: "should be ignored" }), 1000);
   assert.strictEqual(a.outcome, "new");
@@ -142,6 +145,11 @@ test("first review files the page; the same text again is not sent; changed text
   assert.strictEqual(c.page.reviews.length, 2);
   assert.strictEqual(c.page.reviews[0].changed, "Now every 50 hours.");
   assert.strictEqual(Object.keys(pages).length, 1);
+
+  const other = await Core.review(pages, Object.assign({}, raw, { url: "https://example.com/sb-1#part-2" }), ask({ summary: "Other.", points: [], changed: "x" }), 3500);
+  assert.strictEqual(other.outcome, "new");
+  assert.strictEqual(Object.keys(pages).length, 2);
+  assert.ok(!sent[2].messages[0].content.includes("Earlier review"));
 
   const d = await Core.review(pages, Object.assign({}, raw, { text: LONG + " Small wording edit." }), ask({ summary: "Third.", points: [], changed: "" }), 4000);
   assert.strictEqual(d.outcome, "same");
@@ -209,7 +217,7 @@ test("a backup comes back the same, and junk in a backup is dropped", () => {
 test("restoring adds pages and keeps the newer copy of a page already there", () => {
   const mine = sample();
   const theirs = Core.readBackup(Core.makeBackup({
-    p9: { id: "p9", url: "https://example.com/brakes/", title: "Brake bulletin (newer)", first: 1, checked: 50, note: "", text: "", reviews: [{ at: 50, summary: "Newer.", points: [], changed: "" }] },
+    p9: { id: "p9", url: "https://example.com/brakes", title: "Brake bulletin (newer)", first: 1, checked: 50, note: "", text: "", reviews: [{ at: 50, summary: "Newer.", points: [], changed: "" }] },
     p2: { id: "p2", url: "https://example.com/other", title: "Other", first: 1, checked: 3, note: "", text: "", reviews: [{ at: 3, summary: "Other.", points: [], changed: "" }] },
     p3: { id: "p3", url: "https://example.com/fuel", title: "Fuel (older)", first: 1, checked: 4, note: "", text: "", reviews: [{ at: 4, summary: "Older.", points: [], changed: "" }] }
   }, 1));
