@@ -3,7 +3,7 @@
 (function (root) {
   "use strict";
 
-  var VERSION = "1.9";
+  var VERSION = "1.10";
   // Claude Haiku 5.5, the low-cost model (the owner chose it over Claude Opus 5.5 on December 14, 2026, version 1.8).
   var MODEL = "claude-haiku-5-5";
   var API_URL = "https://api.anthropic.com/v1/messages";
@@ -184,7 +184,10 @@
   }
 
   function costLine(r) {
-    if (!r || !(r.cost > 0)) return "";
+    if (!r) return "";
+    // Reviews made by version 1.10 or later carry the version (`v`), which tells an old review from one whose cost went missing.
+    if (!(r.cost > 0)) return r.v ? "The cost of this review could not be worked out, because Claude's answer did not say how much text it read and wrote."
+      : "Cost not recorded: this review was made before Page Keeper started noting costs (version 1.7). New reviews show their cost here.";
     return "This review cost about " + moneyText(r.cost) + " (" + (r.tin || 0).toLocaleString("en-US") + " tokens read, " + (r.tout || 0).toLocaleString("en-US") + " written).";
   }
 
@@ -207,7 +210,7 @@
 
   // The cost parts of an answer, to store on a review.
   function costFields(a) {
-    return a && a.cost > 0 ? { cost: a.cost, tin: (a.usage && a.usage.input) || 0, tout: (a.usage && a.usage.output) || 0 } : {};
+    return a && a.cost > 0 ? { v: VERSION, cost: a.cost, tin: (a.usage && a.usage.input) || 0, tout: (a.usage && a.usage.output) || 0 } : { v: VERSION };
   }
 
   // Plain words for a refused request.
@@ -311,7 +314,8 @@
       var reviews = p.reviews.filter(function (r) { return r && typeof r.summary === "string" && typeof r.at === "number"; }).map(function (r) {
         return { at: r.at, summary: r.summary, points: (Array.isArray(r.points) ? r.points : []).filter(function (x) { return typeof x === "string"; }),
           changed: typeof r.changed === "string" ? r.changed : "", chars: Number(r.chars) || 0, truncated: !!r.truncated, selection: !!r.selection, auto: !!r.auto,
-          cost: r.cost > 0 && r.cost < 1000 ? Number(r.cost) : 0, tin: Math.max(0, Math.floor(Number(r.tin) || 0)), tout: Math.max(0, Math.floor(Number(r.tout) || 0)) };
+          cost: r.cost > 0 && r.cost < 1000 ? Number(r.cost) : 0, tin: Math.max(0, Math.floor(Number(r.tin) || 0)), tout: Math.max(0, Math.floor(Number(r.tout) || 0)),
+          v: /^\d+\.\d+$/.test(r.v) ? r.v : "" };
       }).slice(0, KEEP_REVIEWS);
       if (!reviews.length) return;
       var key = /^p[a-z0-9]+$/.test(id) ? id : "p" + Object.keys(out).length + "x";

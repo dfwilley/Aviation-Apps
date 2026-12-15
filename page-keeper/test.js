@@ -372,13 +372,19 @@ test("a review remembers what it cost, a watched-page review too, and an old rev
   const r = await Core.review(pages, { url: "https://example.com/c", title: "C", text: LONG }, async () => paid, 1);
   assert.strictEqual(r.page.reviews[0].cost, 0.05);
   assert.strictEqual(Core.costLine(r.page.reviews[0]), "This review cost about 5\u00a2 (7,500 tokens read, 1,000 written).");
-  assert.strictEqual(Core.costLine(sample().p1.reviews[0]), "");
+  assert.ok(/^Cost not recorded: this review was made before/.test(Core.costLine(sample().p1.reviews[0])));
+  const free = await Core.review({}, { url: "https://example.com/n", title: "N", text: LONG }, async () => ({ summary: "S", points: [], changed: "" }), 1);
+  assert.strictEqual(free.page.reviews[0].v, Core.VERSION);
+  assert.ok(/could not be worked out/.test(Core.costLine(free.page.reviews[0])));
+  assert.strictEqual(r.page.reviews[0].v, Core.VERSION);
   const w = watched();
   await Core.checkWatched(w.p1, Core.htmlToText(HTML.replace("50", "25")), async () => paid, 9);
   assert.strictEqual(w.p1.reviews[0].cost, 0.05);
   const back = Core.readBackup(Core.makeBackup(pages, 2));
   assert.strictEqual(back[r.page.id].reviews[0].cost, 0.05);
   assert.strictEqual(back[r.page.id].reviews[0].tin, 7500);
+  assert.strictEqual(back[r.page.id].reviews[0].v, Core.VERSION);
+  assert.strictEqual(Core.readBackup(Core.makeBackup(sample(), 2)).p1.reviews[0].v, "");
 });
 
 test("the running total adds up by month and overall", () => {
