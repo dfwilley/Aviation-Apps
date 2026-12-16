@@ -54,7 +54,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.13.1";
+static const char* FW_VERSION = "1.14.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -630,7 +630,7 @@ void fillPage(PageData& pd, time_t now, int off) {
     if (pd.todoSetUp && pd.error.empty()) {
       std::string body; int code = 0;
       if (!httpGet(String(link.c_str()), body, code, key)) pd.error = errText(code).c_str();
-      else if (!parseTodo(body.c_str(), pd.todo, pd.todoOpen)) pd.error = "unexpected answer";
+      else if (!parseTodo(body.c_str(), cfg.items, cfg.tach, pd.todayDays, pd.todo, pd.todoSoon, pd.todoOpen)) pd.error = "unexpected answer";
     }
   } else if (pd.page == PAGE_FUEL) {
     pd.fuel = feedFuel; pd.fuelDate = feedFuelDate;
