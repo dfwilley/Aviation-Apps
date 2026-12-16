@@ -410,7 +410,11 @@ inline bool pickFlights(const char* flightsJson, std::vector<FlightRow>& out) {
 }
 
 /* ---------------- the owner's To Do list ---------------- */
-struct TodoItem { std::string title, type, due; };
+struct TodoItem {
+  std::string title, type, due;            // due = the due date ("2027-03-01"), or empty
+  double dueHobbs = 0, hoursLeft = 0;      // due at this Hobbs time (0 = none); hours left when the Hobbs time is known
+  bool hasLeft = false, late = false; double rank = 0;
+};
 // The To Do list sits beside the maintenance list in the same private GitHub repository, so the board
 // reads it with the link and key it already has: ".../contents/hangar-board.json" -> ".../contents/list.json".
 inline std::string todoUrlFor(const std::string& feedUrl) {
@@ -427,26 +431,78 @@ inline std::string todoTypeText(const std::string& t) {
   if (t == "experience") return "Experience";
   return t;
 }
-// Keep what is still open: items with a due date first (soonest first), then the rest in the list's own order.
+// "Due soon" is the To Do List web page's rule (N721NE-To-Do-List/index.html, dueOf and dueState): an open item
+// that is due within 3 calendar months or 10 flight hours, or is overdue. Keep the two in step.
+const int kSoonMonths = 3; const double kSoonHours = 10;
+inline void civilFromDays(long z, int& y, int& m, int& d) {
+  z += 719468; long era = (z >= 0 ? z : z - 146096) / 146097; unsigned doe = (unsigned)(z - era * 146097);
+  unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  unsigned mp = (5 * doy + 2) / 153; d = (int)(doy - (153 * mp + 2) / 5 + 1); m = (int)(mp < 10 ? mp + 3 : mp - 9);
+  y = (int)(yoe + era * 400) + (m <= 2 ? 1 : 0);
+}
+// The date n months after a day, as "2027-03-16"; a day past the end of that month becomes its last day.
+inline std::string monthsAfter(long days, int n) {
+  int y, m, d; civilFromDays(days, y, m, d);
+  int mm = m - 1 + n; y += mm / 12; mm %= 12; if (mm < 0) { mm += 12; y--; }
+  int ny = mm == 11 ? y + 1 : y, nm = mm == 11 ? 1 : mm + 2;
+  int last = (int)(daysFromCivil(ny, nm, 1) - daysFromCivil(y, mm + 1, 1)); if (d > last) d = last;
+  char b[16]; snprintf(b, sizeof b, "%04d-%02d-%02d", y, mm + 1, d); return b;
+}
+// Keep the open items that are due soon, nearest first. An item's due date and due Hobbs come from the maintenance
+// list's item of the same name when the To Do item is tied to one ("db"), otherwise from the item's own "dueDate"
+// and "dueHobbs". "due" is only a note. hobbs = the current Hobbs time (0 = not known). openCount counts every open item.
 template <typename In>
-inline bool parseTodo(In&& in, std::vector<TodoItem>& out, int& openCount) {
+inline bool parseTodo(In&& in, const std::vector<DueItem>& maint, double hobbs, long todayDays, std::vector<TodoItem>& out, int& soonCount, int& openCount) {
   JsonDocument filter; JsonObject f = filter["items"][0].to<JsonObject>();
-  f["title"] = true; f["type"] = true; f["status"] = true; f["due"] = true;
+  f["title"] = true; f["type"] = true; f["status"] = true; f["db"] = true; f["dueDate"] = true; f["dueHobbs"] = true;
   JsonDocument d; if (deserializeJson(d, in, DeserializationOption::Filter(filter)) || !d["items"].is<JsonArray>()) return false;
-  out.clear(); openCount = 0; std::vector<TodoItem> dated, plain;
+  out.clear(); soonCount = 0; openCount = 0; std::string limit = monthsAfter(todayDays, kSoonMonths);
   for (JsonObject o : d["items"].as<JsonArray>()) {
     std::string st = o["status"] | std::string("open"); if (st == "done") continue;
     TodoItem t; t.title = o["title"] | std::string(""); if (t.title.empty()) continue;
+    openCount++;
+    std::string db = o["db"] | std::string(""), date; double dh = 0; const DueItem* tied = nullptr; int y, m, dd;
+    if (!db.empty()) for (auto& it : maint) if (it.src == "db" && it.name == db) { tied = &it; break; }
+    if (tied) { date = tied->dueDate; dh = tied->dueHours; }
+    else { date = o["dueDate"] | std::string(""); if (o["dueHobbs"].is<double>()) dh = o["dueHobbs"].as<double>(); }
+    bool hasD = date.size() == 10 && parseDate(date, y, m, dd), hasH = tied ? dh > 0 : o["dueHobbs"].is<double>();
+    if (!hasD && !hasH) continue;
+    bool soon = false; t.rank = 1e18;
+    if (hasD) {
+      long left = daysFromCivil(y, m, dd) - todayDays; t.due = date;
+      if (date <= limit) soon = true;
+      if (left < 0) t.late = true;
+      if ((double)left < t.rank) t.rank = (double)left;
+    }
+    if (hasH) {
+      dh = round(dh * 100) / 100; t.dueHobbs = dh;
+      if (hobbs > 0) {
+        double left = round((dh - hobbs) * 100) / 100; t.hasLeft = true; t.hoursLeft = left;   // to a hundredth: the numbers arrive as short decimals
+        if (left <= kSoonHours + 1e-9) soon = true;
+        if (left < -1e-9) t.late = true;
+        double r = left * (kSoonMonths * 30 / kSoonHours); if (r < t.rank) t.rank = r;
+      }
+    }
+    if (!soon) continue;
+    soonCount++;
     for (auto& ch : t.title) if (ch == '\n' || ch == '\r' || ch == '\t' || (unsigned char)ch > 126) ch = ' ';   // the screen's letters are plain ones only
     if (t.title.size() > 110) t.title = t.title.substr(0, 107) + "...";
-    t.type = o["type"] | std::string(""); std::string due = o["due"] | std::string(""); int y, m, dd;
-    if (due.size() >= 10 && parseDate(due.substr(0, 10), y, m, dd)) t.due = due.substr(0, 10);
-    openCount++;
-    if (dated.size() + plain.size() < 40) (t.due.empty() ? plain : dated).push_back(t);
+    t.type = o["type"] | std::string("");
+    if (out.size() < 40) out.push_back(t);
   }
-  std::stable_sort(dated.begin(), dated.end(), [](const TodoItem& a, const TodoItem& b) { return a.due < b.due; });
-  out = dated; out.insert(out.end(), plain.begin(), plain.end());
+  std::stable_sort(out.begin(), out.end(), [](const TodoItem& a, const TodoItem& b) { return a.rank < b.rank; });
   return true;
+}
+// The line under a due-soon item: "OVERDUE Sep 30, 2026" or "due Mar 1, 2027 or at 63.3 Hobbs (3.2 hr left)".
+inline std::string todoDueText(const TodoItem& t) {
+  std::string s; char b[48];
+  if (!t.due.empty()) s = fmtDate(t.due);
+  if (t.dueHobbs > 0 || t.hasLeft) {
+    if (!s.empty()) s += " or ";
+    snprintf(b, sizeof b, "at %.1f Hobbs", t.dueHobbs); s += b;
+    if (t.hasLeft) { if (t.hoursLeft < -1e-9) snprintf(b, sizeof b, " (%.1f hr over)", -t.hoursLeft); else snprintf(b, sizeof b, " (%.1f hr left)", t.hoursLeft < 0 ? 0.0 : t.hoursLeft); s += b; }
+  }
+  return (t.late ? "OVERDUE " : "due ") + s;
 }
 
 /* ---------------- saved Wi-Fi networks (Pico W) ---------------- */
@@ -498,7 +554,7 @@ struct PageData {
   std::vector<NotamItem> notams; int notamTotal = 0; std::vector<std::string> notamFailed;
   std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates; std::string tfrError;
   std::vector<HazardItem> hazards; std::string hazError;   // SIGMETs and G-AIRMETs near the listed airports
-  std::vector<TodoItem> todo; int todoOpen = 0; bool todoSetUp = false;
+  std::vector<TodoItem> todo; int todoSoon = 0, todoOpen = 0; bool todoSetUp = false;
   std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
   std::vector<FlightRow> flights; bool mfbConnected = false;
 };

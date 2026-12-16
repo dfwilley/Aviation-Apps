@@ -115,36 +115,42 @@ inline void drawTfrPage(Painter& p, const PageData& d) {
   if (shown < (int)d.tfrs.size()) { char b[64]; snprintf(b, sizeof b, "+ %d more - see tfr.faa.gov", (int)d.tfrs.size() - shown); p.text(&FreeSansBold9pt7b, L, moreY, b, p.alertColor()); }
 }
 
-// Open items from the N721NE To Do List, in two columns: dated ones first, overdue in the alert color.
+// The N721NE To Do List's open items that are due soon (see parseTodo), in two columns, nearest first, overdue in the alert color.
 inline void drawTodoPage(Painter& p, const PageData& d) {
   const int colW = 376, xs[2] = {14, 410}, top = 96, bottom = 428;
   if (!d.todoSetUp) { drawPageNote(p, 90, "To Do list isn't set up", "This page reads your N721NE To Do List with the same GitHub link and key as the automatic maintenance list. Paste those on the settings page (http://hangarboard.local)."); return; }
   if (!d.error.empty()) { drawPageNote(p, 90, "To Do list couldn't be read", "GitHub didn't give the list (" + d.error + "). The board will try again the next time this page comes up."); return; }
-  if (d.todo.empty()) { p.text(&FreeSansBold18pt7b, 14, 110, "Nothing open on the To Do list", C_BLACK); return; }
-  char h[48]; snprintf(h, sizeof h, "%d open item%s", d.todoOpen, d.todoOpen == 1 ? "" : "s");
+  char rest[80]; snprintf(rest, sizeof rest, "%d open item%s in all on the To Do List page", d.todoOpen, d.todoOpen == 1 ? "" : "s");
+  if (d.todo.empty()) {
+    p.text(&FreeSansBold18pt7b, 14, 110, "Nothing on the To Do list is due soon", C_BLACK);
+    p.text(&FreeSans12pt7b, 14, 150, "Due soon means within 3 months or 10 flight hours, or overdue.", C_BLACK);
+    if (d.todoOpen > 0) p.text(&FreeSans12pt7b, 14, 184, rest, C_BLACK);
+    return;
+  }
+  char h[80]; snprintf(h, sizeof h, "%d due soon (within 3 months or 10 flight hours)", d.todoSoon);
   p.text(&FreeSansBold12pt7b, 14, 68, h, C_BLACK);
   p.g.drawFastHLine(14, 78, 772, C_BLACK);
   int col = 0, y = top, shown = 0;
   for (auto& t : d.todo) {
-    int dy, dm, dd; bool late = !t.due.empty() && parseDate(t.due, dy, dm, dd) && daysFromCivil(dy, dm, dd) < d.todayDays;
-    std::string dueTxt; if (!t.due.empty()) { dueTxt = fmtDate(t.due); dueTxt = (late ? "OVERDUE " : "due ") + dueTxt; }
-    const GFXfont* f = late ? &FreeSansBold9pt7b : &FreeSans9pt7b;
+    const GFXfont* f = t.late ? &FreeSansBold9pt7b : &FreeSans9pt7b;
     auto lines = p.wrap(f, t.title, colW - 24);
     if (lines.size() > 2) { lines.resize(2); lines[1] += "..."; }
-    int need = 19 * (int)lines.size() + (dueTxt.empty() ? 0 : 19) + 7;
+    auto dueLines = p.wrap(&FreeSansBold9pt7b, todoDueText(t), colW - 24);
+    if (dueLines.size() > 2) dueLines.resize(2);
+    int need = 19 * (int)(lines.size() + dueLines.size()) + 7;
     if (y + need - 19 > bottom) { if (col == 1) break; col = 1; y = top; if (y + need - 19 > bottom) break; }
-    int x = xs[col]; uint16_t c = late ? p.alertColor() : C_BLACK;
+    int x = xs[col]; uint16_t c = t.late ? p.alertColor() : C_BLACK;
     p.g.drawRect(x, y - 12, 12, 12, C_BLACK);                    // an empty tick box
     for (auto& ln : lines) { p.text(f, x + 22, y, ln, c); y += 19; }
-    if (!dueTxt.empty()) { p.text(&FreeSansBold9pt7b, x + 22, y, dueTxt, c); y += 19; }
+    for (auto& ln : dueLines) { p.text(&FreeSansBold9pt7b, x + 22, y, ln, c); y += 19; }
     y += 7; shown++;
   }
   p.g.drawFastVLine(400, 84, 452 - 84, C_BLACK);
-  if (shown < d.todoOpen) {
-    char b[64]; snprintf(b, sizeof b, "+ %d more on the To Do List page", d.todoOpen - shown);
-    p.g.fillRect(401, 434, 399, 20, C_WHITE);
-    p.text(&FreeSans9pt7b, 410, 450, b, C_BLACK);
-  }
+  char b[96];
+  if (shown < d.todoSoon) snprintf(b, sizeof b, "+ %d more due soon on the To Do List page", d.todoSoon - shown);
+  else snprintf(b, sizeof b, "%s", rest);
+  p.g.fillRect(401, 434, 399, 20, C_WHITE);
+  p.text(&FreeSans9pt7b, 410, 450, b, C_BLACK);
 }
 
 inline void drawFuelPage(Painter& p, const PageData& d) {

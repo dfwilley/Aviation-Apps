@@ -145,18 +145,40 @@ int main() {
   { check("the To Do list sits beside the maintenance list", todoUrlFor("https://api.github.com/repos/someone/some-data/contents/hangar-board.json") == "https://api.github.com/repos/someone/some-data/contents/list.json");
     check("a branch on the link is kept", todoUrlFor("https://api.github.com/repos/someone/some-data/contents/hangar-board.json?ref=main") == "https://api.github.com/repos/someone/some-data/contents/list.json?ref=main");
     check("no To Do link without a GitHub link", todoUrlFor("").empty() && todoUrlFor("https://www.dropbox.com/s/abc/file.json?dl=0").empty());
+    // The same rule as the To Do List web page: due within 3 months or 10 flight hours, or overdue.
     const char* list = "{\"version\":1,\"items\":["
-      "{\"id\":\"a\",\"type\":\"flight\",\"title\":\"Stall speed check\",\"status\":\"open\"},"
-      "{\"id\":\"b\",\"type\":\"records\",\"title\":\"Fix the logbook entry\",\"status\":\"done\",\"done\":\"2026-11-23\"},"
-      "{\"id\":\"c\",\"type\":\"inspection\",\"title\":\"ELT battery\",\"status\":\"open\",\"due\":\"2027-11-30\"},"
-      "{\"id\":\"d\",\"type\":\"inspection\",\"title\":\"Transponder check\",\"status\":\"open\",\"due\":\"2026-09-30\"},"
-      "{\"id\":\"e\",\"type\":\"ground\",\"title\":\"\",\"status\":\"open\"}],\"deleted\":{\"x\":1}}";
-    std::vector<TodoItem> t; int open = 0; bool ok = parseTodo(list, t, open);
-    check("only open items with a title are kept", ok && open == 3 && t.size() == 3);
-    check("dated items come first, soonest first", ok && t.size() == 3 && t[0].title == "Transponder check" && t[0].due == "2026-09-30" && t[1].title == "ELT battery" && t[2].title == "Stall speed check" && t[2].due.empty());
+      "{\"id\":\"a\",\"type\":\"flight\",\"title\":\"Stall speed check\",\"status\":\"open\",\"due\":\"Before the checklist fix\"},"
+      "{\"id\":\"b\",\"type\":\"records\",\"title\":\"Fix the logbook entry\",\"status\":\"done\",\"done\":\"2026-11-23\",\"dueDate\":\"2026-11-01\"},"
+      "{\"id\":\"c\",\"type\":\"inspection\",\"title\":\"ELT battery\",\"status\":\"open\",\"dueDate\":\"2027-11-30\"},"
+      "{\"id\":\"d\",\"type\":\"inspection\",\"title\":\"Transponder check\",\"status\":\"open\",\"db\":\"Transponder Certification\",\"dueDate\":\"2030-01-01\"},"
+      "{\"id\":\"e\",\"type\":\"ground\",\"title\":\"\",\"status\":\"open\",\"dueDate\":\"2026-01-01\"},"
+      "{\"id\":\"f\",\"type\":\"ground\",\"title\":\"Brake check\",\"status\":\"open\",\"dueDate\":\"2027-03-16\"},"
+      "{\"id\":\"g\",\"type\":\"ground\",\"title\":\"Tire check\",\"status\":\"open\",\"dueDate\":\"2027-03-17\"},"
+      "{\"id\":\"h\",\"type\":\"inspection\",\"title\":\"Oil change\",\"status\":\"open\",\"db\":\"Oil Change\"},"
+      "{\"id\":\"i\",\"type\":\"inspection\",\"title\":\"Rotate plugs\",\"status\":\"open\",\"dueHobbs\":23.3},"
+      "{\"id\":\"j\",\"type\":\"inspection\",\"title\":\"Prop grease\",\"status\":\"open\",\"dueHobbs\":23.4},"
+      "{\"id\":\"k\",\"type\":\"inspection\",\"title\":\"Gone from the database\",\"status\":\"open\",\"db\":\"No Such Item\",\"dueDate\":\"2026-12-20\"}],\"deleted\":{\"x\":1}}";
+    std::vector<DueItem> maint;
+    { DueItem m; m.name = "Transponder Certification"; m.kind = 'd'; m.dueDate = "2026-09-30"; m.src = "db"; maint.push_back(m); }
+    { DueItem m; m.name = "Oil Change"; m.kind = 'h'; m.dueHours = 50.0; m.src = "db"; maint.push_back(m); }
+    { DueItem m; m.name = "No Such Item"; m.kind = 'd'; m.dueDate = "2020-01-01"; m.src = ""; maint.push_back(m); }   // the owner's own line, not the database's
+    long today = daysFromCivil(2026, 12, 16);
+    std::vector<TodoItem> t; int soon = 0, open = 0; bool ok = parseTodo(list, maint, 13.3, today, t, soon, open);
+    check("every open item with a title is counted", ok && open == 9);
+    check("only the items due within 3 months or 10 flight hours, or overdue, are kept", ok && soon == 4 && t.size() == 4);
+    check("nearest first: overdue, then by days or flight hours left", ok && t.size() == 4 && t[0].title == "Transponder check" && t[1].title == "Gone from the database" && t[2].title == "Brake check" && t[3].title == "Rotate plugs");   // equally near: the list's own order
+    check("a tied item takes the database's date, not its own", ok && t.size() == 4 && t[0].due == "2026-09-30" && t[0].late && !t[2].late);
+    check("an item tied to a name the database doesn't have falls back to its own date", ok && t.size() == 4 && t[1].due == "2026-12-20");
+    check("ten flight hours left counts, a little more does not", ok && t.size() == 4 && t[3].hasLeft && fabs(t[3].hoursLeft - 10.0) < 1e-6);
+    check("the wording under an item", ok && t.size() == 4 && todoDueText(t[0]) == "OVERDUE Sep 30, 2026" && todoDueText(t[3]) == "due at 23.3 Hobbs (10.0 hr left)" && todoDueText(t[2]) == "due Mar 16, 2027");
+    { std::vector<TodoItem> u; int s2 = 0, o2 = 0; bool ok2 = parseTodo(list, maint, 45.0, today, u, s2, o2);
+      check("more Hobbs time brings the oil change in and makes the plugs overdue", ok2 && s2 == 6 && u.size() == 6 && u[0].title == "Rotate plugs" && u[0].late && todoDueText(u[0]) == "OVERDUE at 23.3 Hobbs (21.7 hr over)"); }
+    { std::vector<TodoItem> u; int s2 = 0, o2 = 0; bool ok2 = parseTodo(list, maint, 0, today, u, s2, o2);
+      check("with no Hobbs time only dates count", ok2 && s2 == 3 && u.size() == 3 && o2 == 9); }
+    check("three months on: same day, or the month's last day", monthsAfter(daysFromCivil(2026, 12, 16), 3) == "2027-03-16" && monthsAfter(daysFromCivil(2026, 11, 30), 3) == "2027-02-28" && monthsAfter(daysFromCivil(2027, 11, 30), 3) == "2028-02-29" && monthsAfter(daysFromCivil(2026, 10, 5), 3) == "2027-01-05");
     check("item kinds are named in plain words", todoTypeText("flight") == "Flight test" && todoTypeText("records") == "Records");
-    std::vector<TodoItem> t2; int o2 = 0;
-    check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", t2, o2) && !parseTodo("{\"schema\":1}", t2, o2)); }
+    std::vector<TodoItem> t2; int s3 = 0, o3 = 0;
+    check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", maint, 13.3, today, t2, s3, o3) && !parseTodo("{\"schema\":1}", maint, 13.3, today, t2, s3, o3)); }
   check("the button order: weather, TFRs, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
