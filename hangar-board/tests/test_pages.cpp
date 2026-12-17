@@ -131,6 +131,7 @@ int main() {
   { Feed f; bool ok = parseFeed("{\"schema\":1,\"generatedAt\":\"2026-12-02T11:42:00Z\",\"items\":[],\"fuelCheckedAt\":\"2026-12-02T11:45:00Z\",\"fuel\":["
       "{\"id\":\"kryn\",\"name\":\"Ryan Field\",\"self\":6.05,\"posted\":\"2026-11-30\"},{\"id\":\"KTUS\",\"full\":8.19},{\"name\":\"no id\"}]}", f);
     check("fuel prices are read from the daily file", ok && f.fuel.size() == 2 && f.fuel[0].id == "KRYN" && f.fuel[0].self > 6.04 && f.fuel[1].self == 0 && f.fuelDate == "2026-12-02");
+    check("a fuel price shows AirNav's date, or says there is none", fuelDateText(f.fuel[0].posted) == "Nov 30, 2026" && fuelDateText(f.fuel[1].posted) == "no date" && fuelDateText("soon") == "no date");
     Feed g; check("a file without fuel prices still reads", parseFeed("{\"schema\":1,\"items\":[]}", g) && g.fuel.empty()); }
 
   // recent flights

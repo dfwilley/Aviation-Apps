@@ -161,22 +161,24 @@ inline void drawFuelPage(Painter& p, const PageData& d) {
   }
   auto best = [](const FuelPrice& f) { double a = f.self > 0 ? f.self : 99, b = f.full > 0 ? f.full : 99; return std::min(a, b); };
   double low = 99; for (auto& f : d.fuel) low = std::min(low, best(f));
-  const int cId = L, cName = 100, cSelf = 560, cFull = 706;
+  const int cId = L, cName = 100, cSelf = 450, cFull = 560, cDate = 786;      // cDate is the right edge of the price date column (back in 1.15)
   p.text(&FreeSansBold9pt7b, cId, y, "Airport", C_BLACK); p.text(&FreeSansBold9pt7b, cName, y, "Where", C_BLACK);
   p.textRight(&FreeSansBold9pt7b, cSelf + 70, y, "Self-serve", C_BLACK); p.textRight(&FreeSansBold9pt7b, cFull + 80, y, "Full service", C_BLACK);
+  p.textRight(&FreeSansBold9pt7b, cDate, y, "Price dated", C_BLACK);
   y += 8; p.g.drawFastHLine(L, y, 786 - L, C_BLACK); y += 26;
   auto row = [&](const FuelPrice& f) {
     bool isLow = best(f) <= low + 0.001;
     p.text(&FreeSansBold12pt7b, cId, y, f.id, C_BLACK);
     std::string nm = f.name; if (!f.fbo.empty()) nm += (nm.empty() ? "" : " - ") + f.fbo;
-    while (nm.size() > 4 && p.width(&FreeSans9pt7b, nm) > cSelf - cName - 20) nm = nm.substr(0, nm.size() - 4) + "...";
+    while (nm.size() > 4 && p.width(&FreeSans9pt7b, nm) > cSelf - cName) nm = nm.substr(0, nm.size() - 4) + "...";
     p.text(&FreeSans9pt7b, cName, y - 2, nm, C_BLACK);
     p.textRight(isLow && f.self > 0 && f.self <= low + 0.001 ? &FreeSansBold12pt7b : &FreeSans12pt7b, cSelf + 70, y, money(f.self), C_BLACK);
     p.textRight(isLow && f.full > 0 && f.full <= low + 0.001 ? &FreeSansBold12pt7b : &FreeSans12pt7b, cFull + 80, y, money(f.full), C_BLACK);
+    p.textRight(&FreeSans9pt7b, cDate, y - 2, fuelDateText(f.posted), C_BLACK);
     y += 30;
   };
   for (auto& f : d.fuel) { if (y > 420) break; row(f); }     // every airport in the daily list, in its order (nearest first); 11 fit
-  std::string note = "Bold = lowest price shown. 100LL, from AirNav" + (d.fuelDate.empty() ? std::string("") : ", checked " + fmtDate(d.fuelDate)) + ". Call the FBO to confirm.";
+  std::string note = "Bold = lowest 100LL. Read from AirNav" + (d.fuelDate.empty() ? std::string("") : " " + fmtDate(d.fuelDate)) + "; Price dated is AirNav's own date. Call to confirm.";
   p.text(&FreeSans9pt7b, L, 448, note, C_BLACK);
 }
 
