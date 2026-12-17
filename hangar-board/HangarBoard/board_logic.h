@@ -409,6 +409,10 @@ inline std::string feedError(int code, bool github) {
   return "The file could not be fetched (" + std::to_string(code) + "). The board will try again later.";
 }
 // 100LL prices, looked up once a day by the same task that writes the maintenance list (from AirNav).
+// The Fuel page's "Price dated" column: the date AirNav shows beside the price, or "no date" when it shows none.
+inline std::string fuelDateText(const std::string& posted) {
+  int y, m, d; return parseDate(posted, y, m, d) ? fmtDate(posted) : std::string("no date");
+}
 struct FuelPrice { std::string id, name, fbo, posted; double self = 0, full = 0; };
 struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; std::vector<FuelPrice> fuel; std::string fuelDate; };
 inline bool parseFeed(const char* json, Feed& out) {
