@@ -65,6 +65,7 @@ code{background:#eee;padding:1px 5px;border-radius:4px}
 <tr><td>CLK (SCK)</td><td>GPIO 18</td><td>GPIO 12</td></tr>
 <tr><td>DIN (MOSI)</td><td>GPIO 23</td><td>GPIO 11</td></tr>
 <tr><td>VCC / GND</td><td colspan="2">3.3 V / GND</td><td>USB power</td></tr>
+<tr><td>PWR (only on some driver boards, such as Waveshare's e-Paper Driver HAT)</td><td colspan="2">3.3 V, or a spare pin chosen as "Display power pin" on the settings page</td><td>not used</td></tr>
 </table>
 <p class="warn">The Good Display panels are bare ribbon-cable screens. They need a small adapter board between the ribbon and the ESP32, such as Good Display's DESPI-C02. The Waveshare 7.5" display usually comes with its own adapter (HAT). Power the display from <b>3.3 V</b>, not 5 V.</p>
 </div>
