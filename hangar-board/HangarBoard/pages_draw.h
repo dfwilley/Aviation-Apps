@@ -178,7 +178,7 @@ inline void drawFuelPage(Painter& p, const PageData& d) {
     y += 30;
   };
   for (auto& f : d.fuel) { if (y > 420) break; row(f); }     // every airport in the daily list, in its order (nearest first); 11 fit
-  std::string note = "Bold = lowest 100LL. Read from AirNav" + (d.fuelDate.empty() ? std::string("") : " " + fmtDate(d.fuelDate)) + "; Price dated is AirNav's own date. Call to confirm.";
+  std::string note = "Bold = lowest 100LL. From AirNav" + (d.fuelDate.empty() ? std::string("") : " on " + fmtDate(d.fuelDate)) + "; Price dated is AirNav's date. Call to confirm.";
   p.text(&FreeSans9pt7b, L, 448, note, C_BLACK);
 }
 
@@ -212,16 +212,133 @@ inline void drawFlightsPage(Painter& p, const PageData& d) {
   p.text(&FreeSans9pt7b, L, 448, std::string(t) + ". From MyFlightbook (read-only).", C_BLACK);
 }
 
+// Sunrise, sunset and twilight for the weather station, the night rules that hang on them, and the moon.
+inline void drawMoon(Painter& p, int cx, int cy, int R, double frac) {
+  Adafruit_GFX& g = p.g; double c = cos(2 * 3.14159265358979 * frac);
+  g.fillCircle(cx, cy, R, C_BLACK);
+  for (int dy = -R + 2; dy <= R - 2; dy++) {                   // the lit part: on the right while the moon grows, on the left as it shrinks
+    double w = sqrt((double)(R - 2) * (R - 2) - (double)dy * dy);
+    int x0 = (int)lround(frac < 0.5 ? w * c : -w), x1 = (int)lround(frac < 0.5 ? w : -w * c);
+    if (x1 > x0) g.drawFastHLine(cx + x0, cy + dy, x1 - x0 + 1, C_WHITE);
+  }
+  g.drawCircle(cx, cy, R, C_BLACK);
+}
+inline void drawSunPage(Painter& p, const PageData& d) {
+  Adafruit_GFX& g = p.g; const int L = 14; const SunMoon& s = d.sun;
+  if (!s.have) { drawPageNote(p, 90, "Waiting for the first weather report", "The board learns where the airport is from its weather report. This page fills in after the next weather update."); return; }
+  int y = 82; const int cT = 420;
+  auto row = [&](const std::string& label, const std::string& sub, int min) {
+    p.text(&FreeSansBold12pt7b, L, y, label, C_BLACK);
+    if (!sub.empty()) p.text(&FreeSans9pt7b, L, y + 20, sub, C_BLACK);
+    p.textRight(&FreeSansBold18pt7b, cT, y + 8, hhmm(min), C_BLACK);
+    y += 56; g.drawFastHLine(L, y - 30, cT - L, C_BLACK);
+  };
+  row("First light", "Morning civil twilight begins", s.dawn);
+  row("Sunrise", "", s.rise);
+  row("Sunset", "", s.set);
+  row("Last light", "Evening civil twilight ends", s.dusk);
+  char t[200]; y = 302;
+  if (s.rise >= 0 && s.set >= 0) { int len = ((s.set - s.rise) % 1440 + 1440) % 1440; snprintf(t, sizeof t, "Daylight %d hr %02d min.  Tomorrow: sunrise %s, sunset %s", len / 60, len % 60, hhmm(s.riseTomorrow).c_str(), hhmm(s.setTomorrow).c_str()); p.text(&FreeSans9pt7b, L, y, t, C_BLACK); }
+  y = 344; g.drawFastHLine(L, y - 20, 786 - L, C_BLACK);
+  p.text(&FreeSansBold9pt7b, L, y, "Tonight", C_BLACK); y += 22;
+  if (s.set >= 0 && s.riseTomorrow >= 0) {
+    std::string rules = "Night landings for carrying passengers count from " + hhmm(s.set + 60) + " to " + hhmm(s.riseTomorrow - 60) + " (1 hour after sunset to 1 hour before sunrise). Log night time from "
+                        + hhmm(s.dusk) + " (last light) until first light. Position lights on from " + hhmm(s.set) + " (sunset) to sunrise.";
+    for (auto& ln : p.wrap(&FreeSans9pt7b, rules, 772)) { p.text(&FreeSans9pt7b, L, y, ln, C_BLACK); y += 20; }
+  }
+  p.text(&FreeSans9pt7b, L, 448, "Local time, worked out on the board: good to a minute or two; moon dates to half a day.", C_BLACK);
+  // the moon
+  const int mx = 612; drawMoon(p, mx, 140, 62, s.moonFrac);
+  int w = p.width(&FreeSansBold12pt7b, s.moonName); p.text(&FreeSansBold12pt7b, mx - w / 2, 236, s.moonName, C_BLACK);
+  snprintf(t, sizeof t, "%d%% lit, %d day%s after new", s.moonLit, (int)lround(s.moonAge), (int)lround(s.moonAge) == 1 ? "" : "s");
+  w = p.width(&FreeSans9pt7b, t); p.text(&FreeSans9pt7b, mx - w / 2, 260, t, C_BLACK);
+  auto shortDate = [](const std::string& iso) { std::string f = fmtDate(iso); return f.substr(0, f.find(',')); };
+  std::string nx = s.moonFrac < 0.5 ? "Full moon " + shortDate(s.nextFull) + "   New moon " + shortDate(s.nextNew) : "New moon " + shortDate(s.nextNew) + "   Full moon " + shortDate(s.nextFull);
+  w = p.width(&FreeSans9pt7b, nx); p.text(&FreeSans9pt7b, mx - w / 2, 284, nx, C_BLACK);
+}
+
+// The TAF as a bar for each airport: one cell an hour for the next 24 hours, filled by flight category.
+inline void outlookFill(Adafruit_GFX& g, int x, int y, int w, int h, int cat) {
+  if (cat <= 0) return;                                        // VFR stays white
+  if (cat == 3) { g.fillRect(x, y, w, h, C_BLACK); return; }   // LIFR solid
+  int step = cat == 1 ? 8 : 4;                                 // MVFR wide stripes, IFR close stripes
+  for (int k = -h; k < w; k += step) for (int j = 0; j < h; j++) { int px = x + k + j; if (px >= x && px < x + w) g.drawPixel(px, y + j, C_BLACK); }
+}
+inline void drawOutlookPage(Painter& p, const PageData& d) {
+  Adafruit_GFX& g = p.g; const int L = 14, X0 = 104, CW = 28, top = 80, bottom = 428;
+  bool any = false; for (auto& r : d.outlook) any |= r.have;
+  if (!any && !d.error.empty()) { drawPageNote(p, 90, "The forecast couldn't be read", "aviationweather.gov didn't answer (" + d.error + "). The board will try again the next time this page comes up."); return; }
+  if (!any) { drawPageNote(p, 90, "No forecast for these airports", "Only larger airports have a terminal forecast (TAF). Add one nearby to the airports on the settings page (http://hangarboard.local)."); return; }
+  for (int h = 0; h <= OUTLOOK_HOURS; h++) {                   // hour labels, local time, every third hour
+    long lt = d.outlookStart + h * 3600L + d.tzOffsetMin * 60L; int hr = (int)(((lt % 86400) + 86400) % 86400 / 3600);
+    if (hr % 3 == 0 && h < OUTLOOK_HOURS) { char b[8]; snprintf(b, sizeof b, "%02d", hr); p.text(hr == 0 ? &FreeSansBold9pt7b : &FreeSans9pt7b, X0 + h * CW - 2, top - 10, b, C_BLACK); }
+  }
+  int n = std::max<int>(1, d.outlook.size()), rh = (bottom - top) / n, bh = std::min(40, rh - 46);
+  for (int i = 0; i < (int)d.outlook.size(); i++) {
+    const OutlookRow& r = d.outlook[i]; int y0 = top + i * rh, by = y0 + 12;
+    p.text(&FreeSansBold12pt7b, L, by + bh / 2 + 8, r.id, C_BLACK);
+    if (!r.have) { p.text(&FreeSans12pt7b, X0, by + bh - 8, "No terminal forecast (TAF) for this airport", C_BLACK); continue; }
+    for (int h = 0; h < OUTLOOK_HOURS; ) {                     // runs of the same category
+      int e = h; while (e < OUTLOOK_HOURS && r.cat[e] == r.cat[h]) e++;
+      int x = X0 + h * CW, w = (e - h) * CW;
+      if (r.cat[h] >= 0) {
+        outlookFill(g, x, by, w, bh, r.cat[h]); g.drawRect(x, by, w + 1, bh, C_BLACK);
+        std::string nm = fltCatName(r.cat[h]); int tw = p.width(&FreeSansBold9pt7b, nm);
+        if (tw + 10 <= w) { int tx = x + (w - tw) / 2; if (r.cat[h] > 0) g.fillRect(tx - 4, by + bh / 2 - 10, tw + 8, 20, C_WHITE); p.text(&FreeSansBold9pt7b, tx, by + bh / 2 + 6, nm, r.cat[h] >= 2 ? p.alertColor() : C_BLACK); }
+      }
+      h = e;
+    }
+    for (int h = 0; h < OUTLOOK_HOURS; h++) {
+      int x = X0 + h * CW;
+      if (r.cat[h] >= 0 && h) g.drawFastVLine(x, by + bh - 4, 4, r.cat[h] == 3 ? C_WHITE : C_BLACK);      // hour ticks
+      if (r.tempo[h] >= 0) { outlookFill(g, x, by - 11, CW, 11, r.tempo[h]); g.drawRect(x, by - 12, CW + 1, 13, C_BLACK); }   // worse at times
+      if (r.wind[h] >= 15) { char b[8]; snprintf(b, sizeof b, "%d", r.wind[h]); const GFXfont* f = r.wind[h] >= 20 ? &FreeSansBold9pt7b : &FreeSans9pt7b; p.text(f, x + (CW - p.width(f, b)) / 2, by + bh + 17, b, r.wind[h] >= 20 ? p.alertColor() : C_BLACK); }
+    }
+    if (!r.note.empty() && rh >= 96) { int x = X0, y = by + bh + 38; if (r.bad) x = p.alertMark(x, y - 2); auto t = p.wrap(&FreeSans9pt7b, r.note, 786 - x); for (int k = 0; k < (int)t.size() && k < (rh >= 116 ? 2 : 1); k++) p.text(&FreeSans9pt7b, k ? X0 : x, y + k * 18, t[k], r.bad ? p.alertColor() : C_BLACK); }
+  }
+  // key
+  int kx = L, ky = 448; const char* kn[] = {"VFR", "MVFR", "IFR", "LIFR"};
+  for (int c = 0; c < 4; c++) { outlookFill(g, kx, ky - 13, 26, 14, c); g.drawRect(kx, ky - 13, 27, 14, C_BLACK); kx = p.text(&FreeSans9pt7b, kx + 32, ky, kn[c], C_BLACK) + 14; }
+  p.text(&FreeSans9pt7b, kx, ky, "Strip above a bar = worse at times. Numbers = wind, kt.", C_BLACK);
+}
+
+// Every Pilot line with its date and the days left.
+inline void drawCurrencyPage(Painter& p, const PageData& d) {
+  const int L = 14; int y = 70;
+  if (d.pilot.empty()) { drawPageNote(p, 90, "No pilot dates yet", "Add your flight review, medical and currency dates on the settings page (http://hangarboard.local), under Extra pages. They can be typed in, or read from MyFlightbook or a ForeFlight logbook file."); return; }
+  const int cName = L, cDate = 370, cLeft = 650, cSrc = 786;
+  p.text(&FreeSansBold9pt7b, cName, y, "Item", C_BLACK); p.text(&FreeSansBold9pt7b, cDate, y, "Good through", C_BLACK);
+  p.textRight(&FreeSansBold9pt7b, cLeft, y, "Time left", C_BLACK); p.textRight(&FreeSansBold9pt7b, cSrc, y, "From", C_BLACK);
+  y += 8; p.g.drawFastHLine(L, y, 786 - L, C_BLACK); y += 30;
+  int shown = 0;
+  for (auto& r : d.pilot) {
+    if (y > 426) break;
+    int x = cName; if (r.alert) x = p.alertMark(x, y - 2, 14);
+    std::string nm = r.name; while (nm.size() > 4 && p.width(&FreeSansBold12pt7b, nm) > cDate - x - 12) nm = nm.substr(0, nm.size() - 4) + "...";
+    p.text(&FreeSansBold12pt7b, x, y, nm, r.alert ? p.alertColor() : C_BLACK);
+    p.text(&FreeSans12pt7b, cDate, y, r.date, C_BLACK);
+    p.textRight(&FreeSansBold12pt7b, cLeft, y, r.left, r.alert ? p.alertColor() : C_BLACK);
+    std::string src = r.src == "ForeFlight file" ? "ForeFlight" : r.src; p.textRight(&FreeSans9pt7b, cSrc, y - 2, src, C_BLACK);
+    y += 34; shown++;
+  }
+  std::string note = shown < (int)d.pilot.size() ? std::to_string(d.pilot.size() - shown) + " more on the settings page. " : "";
+  p.text(&FreeSans9pt7b, L, 448, note + "Soonest first. A flagged line is inside its warning time or has passed.", C_BLACK);
+}
+
 inline void drawPage(Adafruit_GFX& gfx, const PageData& d, bool hasRed) {
   Painter p(gfx, hasRed);
   std::string title = pageName(d.page);
-  if (d.page == PAGE_WX || d.page == PAGE_NOTAM) title += "  " + joinIds(d.ids, " ");
+  if (d.page == PAGE_SUN && !d.sunWhere.empty()) title += "  " + d.sunWhere;
+  if (d.page == PAGE_WX || d.page == PAGE_NOTAM || d.page == PAGE_OUTLOOK) title += "  " + joinIds(d.ids, " ");
   drawPageFrame(p, d, title);
   switch (d.page) {
     case PAGE_WX: drawWxPage(p, d); break;
     case PAGE_NOTAM: drawTfrPage(p, d); break;
     case PAGE_TODO: drawTodoPage(p, d); break;
     case PAGE_FUEL: drawFuelPage(p, d); break;
+    case PAGE_SUN: drawSunPage(p, d); break;
+    case PAGE_OUTLOOK: drawOutlookPage(p, d); break;
+    case PAGE_CURRENCY: drawCurrencyPage(p, d); break;
     default: drawFlightsPage(p, d); break;
   }
 }

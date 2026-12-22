@@ -649,7 +649,7 @@ void otaRun() {
 void fillPage(PageData& pd, time_t now, int off) {
   pd.ids = pageAirports(cfg);
   std::string idList = joinIds(pd.ids);
-  if (WiFi.status() != WL_CONNECTED && (pd.page == PAGE_WX || pd.page == PAGE_NOTAM || pd.page == PAGE_TODO)) { pd.error = "no Wi-Fi"; }
+  if (WiFi.status() != WL_CONNECTED && (pd.page == PAGE_WX || pd.page == PAGE_NOTAM || pd.page == PAGE_TODO || pd.page == PAGE_OUTLOOK)) { pd.error = "no Wi-Fi"; }
   if (pd.page == PAGE_WX) {
     std::string m, t; int code = 0;
     String base = "https://aviationweather.gov/api/data/";
@@ -701,6 +701,17 @@ void fillPage(PageData& pd, time_t now, int off) {
       }
       pd.fuel = pubFuel; pd.fuelDate = pubFuelDate;
     }
+  } else if (pd.page == PAGE_SUN) {                            // worked out on the board from where the weather station is; no request
+    if (data.havePos && timeOk) { pd.sun = sunMoonFor(data.lat, data.lon, (long)now, off); pd.sunWhere = cfg.station; }
+  } else if (pd.page == PAGE_OUTLOOK) {
+    std::string t; int code = 0;
+    if (pd.error.empty() && !httpGet(String("https://aviationweather.gov/api/data/taf?ids=") + idList.c_str() + "&format=json", t, code)) pd.error = errText(code).c_str();
+    pd.outlookStart = (long)now / 3600 * 3600; pd.tzOffsetMin = off;
+    pd.outlook = fillOutlook(pd.ids, t, pd.outlookStart);
+  } else if (pd.page == PAGE_CURRENCY) {
+    std::vector<DueItem> all = cfg.items, mine = visiblePilot(mfbPilot, mfbHide);
+    all.insert(all.end(), mine.begin(), mine.end());
+    pd.pilot = pilotRows(all, pd.todayDays);
   } else {
     pd.flights = mfbRecent; pd.mfbConnected = mfb.refresh.length() > 0;
   }

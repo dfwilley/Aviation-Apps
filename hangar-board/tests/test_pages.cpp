@@ -30,13 +30,13 @@ int main() {
   { Config c; c.backPin = 7; c.backMode = 0; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W); check("back pin settings survive saving and loading", d.backPin == 7 && d.backMode == 0); }
   { Config d; configFromJson(d, "{\"backPin\":-9,\"backMode\":5}"); check("back pin and mode are kept in range", d.backPin == -2 && d.backMode == 1); }
   { Config c; check("a new board expects a spring-return switch or second button on the back pin", c.backMode == 1); }
-  check("stepping forwards goes round the end", stepPage(PAGE_TODO, 1) == PAGE_MAIN && stepPage(PAGE_MAIN, 1) == PAGE_WX && stepPage(PAGE_FUEL, 3) == PAGE_WX);
-  check("a page that is switched off is stepped over", stepPage(PAGE_WX, 1, 1 << PAGE_NOTAM) == PAGE_FLIGHTS && stepPage(PAGE_FLIGHTS, -1, 1 << PAGE_NOTAM) == PAGE_WX && stepPage(PAGE_MAIN, -1, 1 << PAGE_TODO) == PAGE_FUEL && stepPage(PAGE_MAIN, 2, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == PAGE_FUEL);
-  check("with every extra page off the button stays on the main screen", stepPage(PAGE_MAIN, 1, 0x3E) == PAGE_MAIN && stepPage(PAGE_MAIN, -3, 0x3E) == PAGE_MAIN && pagesOn(0x3E) == 0);
-  check("the footer counts only the pages in use", pagesOn(0) == 5 && pagesOn(1 << PAGE_WX) == 4 && pagePlace(PAGE_FUEL, 0) == 4 && pagePlace(PAGE_FUEL, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == 2);
-  check("the owner's page order is followed", stepPage(PAGE_MAIN, 1, 0, "45123") == PAGE_FUEL && stepPage(PAGE_FUEL, 1, 0, "45123") == PAGE_TODO && stepPage(PAGE_MAIN, -1, 0, "45123") == PAGE_FLIGHTS && stepPage(PAGE_MAIN, 1, 1 << PAGE_FUEL, "45123") == PAGE_TODO && pagePlace(PAGE_WX, 0, "45123") == 3 && pagePlace(PAGE_WX, 1 << PAGE_FUEL, "45123") == 2);
-  check("a page order that isn't each page once is read as the usual order", pageOrderOk("11345") == "12345" && pageOrderOk("1234") == "12345" && pageOrderOk("12346") == "12345" && pageOrderOk("") == "12345" && pageOrderOk("54321") == "54321" && stepPage(PAGE_MAIN, 1, 0, "junk!") == PAGE_WX);
-  check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_TODO && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -8) == PAGE_TODO);
+  check("stepping forwards goes round the end", stepPage(PAGE_CURRENCY, 1) == PAGE_MAIN && stepPage(PAGE_MAIN, 1) == PAGE_WX && stepPage(PAGE_OUTLOOK, 3) == PAGE_WX && stepPage(PAGE_TODO, 1) == PAGE_SUN);
+  check("a page that is switched off is stepped over", stepPage(PAGE_WX, 1, 1 << PAGE_NOTAM) == PAGE_FLIGHTS && stepPage(PAGE_FLIGHTS, -1, 1 << PAGE_NOTAM) == PAGE_WX && stepPage(PAGE_MAIN, -1, 1 << PAGE_CURRENCY) == PAGE_OUTLOOK && stepPage(PAGE_MAIN, 2, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == PAGE_FUEL);
+  check("with every extra page off the button stays on the main screen", stepPage(PAGE_MAIN, 1, 0x1FE) == PAGE_MAIN && stepPage(PAGE_MAIN, -3, 0x1FE) == PAGE_MAIN && pagesOn(0x1FE) == 0);
+  check("the footer counts only the pages in use", pagesOn(0) == 8 && pagesOn(1 << PAGE_WX) == 7 && pagePlace(PAGE_FUEL, 0) == 4 && pagePlace(PAGE_FUEL, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == 2);
+  check("the owner's page order is followed", stepPage(PAGE_MAIN, 1, 0, "45123") == PAGE_FUEL && stepPage(PAGE_FUEL, 1, 0, "45123") == PAGE_TODO && stepPage(PAGE_MAIN, -1, 0, "45123") == PAGE_CURRENCY && stepPage(PAGE_FLIGHTS, 1, 0, "45123") == PAGE_SUN && stepPage(PAGE_MAIN, 1, 1 << PAGE_FUEL, "45123") == PAGE_TODO && pagePlace(PAGE_WX, 0, "45123") == 3 && pagePlace(PAGE_WX, 1 << PAGE_FUEL, "45123") == 2);
+  check("a page order keeps what makes sense and adds the pages it leaves out", pageOrderOk("") == "12345678" && pageOrderOk("54321") == "54321678" && pageOrderOk("11345") == "13452678" && pageOrderOk("87654321") == "87654321" && pageOrderOk("129x0") == "12345678" && stepPage(PAGE_MAIN, 1, 0, "junk!") == PAGE_WX);
+  check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_CURRENCY && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -11) == PAGE_CURRENCY);
   { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
     check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }
   // repeating items and ForeFlight lines (1.16)
@@ -197,7 +197,7 @@ int main() {
     check("item kinds are named in plain words", todoTypeText("flight") == "Flight test" && todoTypeText("records") == "Records");
     std::vector<TodoItem> t2; int s3 = 0, o3 = 0;
     check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", maint, 13.3, today, t2, s3, o3) && !parseTodo("{\"schema\":1}", maint, 13.3, today, t2, s3, o3)); }
-  check("the button order: weather, TFRs, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
+  check("the button order: weather, TFRs, flights, fuel, To Do, sun and moon, outlook, currency", PAGE_COUNT == 9 && PAGE_SUN == 6 && PAGE_OUTLOOK == 7 && PAGE_CURRENCY == 8 && std::string(pageName(PAGE_CURRENCY)) == "Pilot currency" && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
   { Config pc; check("no display power pin unless one is chosen", pc.powerPin == -1 && configToJson(pc).find("\"powerPin\":-1") != std::string::npos);
     configFromJson(pc, "{\"powerPin\":27}"); Config back; configFromJson(back, configToJson(pc));
@@ -224,6 +224,43 @@ int main() {
     check("the public prices file is read", parseFuelFile("{\"schema\":1,\"fuel\":[{\"id\":\"ktus\",\"name\":\"Tucson International\",\"fbo\":\"Executive Air\",\"full\":8.3},{\"id\":\"E77\",\"self\":6.85,\"posted\":\"2026-11-12\"}],\"fuelCheckedAt\":\"2026-12-22T12:08:00Z\"}", fu, day)
           && fu.size() == 2 && fu[0].id == "KTUS" && fabs(fu[0].full - 8.3) < 1e-6 && fabs(fu[1].self - 6.85) < 1e-6 && fu[1].posted == "2026-11-12" && day == "2026-12-22");
     check("a page that isn't the prices file is refused", !parseFuelFile("<html>Not found</html>", fu, day) && !parseFuelFile("{\"schema\":1,\"items\":[]}", fu, day)); }
+
+  // Sun and moon (Tucson, December 23, 2026 local: sunrise 0721, sunset 1724 MST; the moon was full that evening)
+  { SunMoon s = sunMoonFor(32.116, -110.941, 1798033800, -420);
+    check("sunrise and sunset come out in local time", abs(s.rise - (7 * 60 + 21)) <= 2 && abs(s.set - (17 * 60 + 24)) <= 2);
+    check("civil twilight is about half an hour outside them", s.dawn < s.rise && s.rise - s.dawn > 20 && s.rise - s.dawn < 35 && s.dusk > s.set && s.dusk - s.set > 20 && s.dusk - s.set < 35);
+    check("the moon is full on the right day", s.moonName == "Full moon" && s.moonLit >= 98 && s.nextNew == "2027-01-07");
+    SunMoon n = sunMoonFor(32.116, -110.941, 1798033800 + 15 * 86400L, -420);
+    check("two weeks later it is new", n.moonName == "New moon" && n.moonLit <= 2 && n.nextFull == "2027-01-22");
+    check("times print as four digits", hhmm(441) == "0721" && hhmm(1500) == "0100" && hhmm(-1) == "--" && hhmm(-30 + 1440) == "2330"); }
+  // Forecast outlook
+  check("flight categories follow the usual limits", fltCatOf(10, 99999) == 0 && fltCatOf(5, 99999) == 1 && fltCatOf(10, 3000) == 1 && fltCatOf(2.5, 99999) == 2 && fltCatOf(10, 900) == 2 && fltCatOf(0.5, 99999) == 3 && fltCatOf(10, 400) == 3 && fltCatOf(-1, 99999) == 0);
+  { long s = 1798030800; char j[2400];
+    snprintf(j, sizeof j, "[{\"icaoId\":\"KTUS\",\"rawTAF\":\"TAF KTUS 221120Z 2212/2312 29012G20KT P6SM BKN050\",\"fcsts\":["
+      "{\"timeFrom\":%ld,\"timeTo\":%ld,\"fcstChange\":null,\"probability\":null,\"wspd\":12,\"wgst\":20,\"visib\":\"6+\",\"clouds\":[{\"cover\":\"SCT\",\"base\":4000},{\"cover\":\"BKN\",\"base\":5000}]},"
+      "{\"timeFrom\":%ld,\"timeTo\":%ld,\"fcstChange\":\"TEMPO\",\"probability\":null,\"wspd\":null,\"visib\":2,\"clouds\":[{\"cover\":\"OVC\",\"base\":900}]},"
+      "{\"timeFrom\":%ld,\"timeTo\":%ld,\"fcstChange\":\"FM\",\"wspd\":8,\"visib\":\"6+\",\"clouds\":[{\"cover\":\"BKN\",\"base\":2500}]},"
+      "{\"timeFrom\":%ld,\"timeTo\":%ld,\"fcstChange\":\"BECMG\",\"wspd\":25,\"visib\":null,\"clouds\":[]},"
+      "{\"timeFrom\":%ld,\"timeTo\":%ld,\"fcstChange\":\"FM\",\"wspd\":5,\"visib\":\"1/2\",\"vertVis\":2,\"clouds\":[]}]}]",
+      s - 3600, s + 4 * 3600, s, s + 2 * 3600, s + 4 * 3600, s + 9 * 3600, s + 9 * 3600, s + 12 * 3600, s + 12 * 3600, s + 20 * 3600);
+    auto o = fillOutlook({"TUS", "KRYN"}, j, s);
+    check("each hour takes the forecast period it falls in", o.size() == 2 && o[0].have && o[0].cat[0] == 0 && o[0].cat[3] == 0 && o[0].cat[4] == 1 && o[0].cat[8] == 1 && o[0].cat[12] == 3 && o[0].cat[19] == 3);
+    check("a TEMPO group shows as worse at times, only for its hours", o[0].tempo[0] == 2 && o[0].tempo[1] == 2 && o[0].tempo[2] == -1);
+    check("a BECMG group that leaves the clouds out keeps the ones before", o[0].cat[9] == 1 && o[0].cat[11] == 1 && o[0].wind[10] == 25);
+    check("hours past the end of the forecast are left empty", o[0].cat[20] == -1 && o[0].cat[23] == -1);
+    check("the strongest wind or gust is kept for each hour", o[0].wind[0] == 20 && o[0].wind[5] == 8);
+    check("an airport with no forecast is shown as having none", !o[1].have && o[1].id == "KRYN");
+    check("an answer that isn't a forecast list gives empty rows", fillOutlook({"KTUS"}, "<html>", s).size() == 1 && !fillOutlook({"KTUS"}, "<html>", s)[0].have); }
+  // Pilot currency
+  { std::vector<DueItem> it; auto add = [&](const char* n, const char* dt, char g, const char* src, bool ex = false, const char* text = "") { DueItem i; i.name = n; i.group = g; i.dueDate = dt; i.src = src; i.expires = ex; i.text = text; it.push_back(i); };
+    add("Flight review", "2027-08-31", 'p', "ff"); add("Medical", "2027-01-10", 'p', ""); add("Annual", "2027-03-31", 'a', ""); add("Night currency", "", 'p', "mfb", true, "Not current"); add("Passenger currency", "2026-12-01", 'p', "ff", true); add("IPC", "2026-12-22", 'p', "");
+    long today = daysFromCivil(2026, 12, 22); auto r = pilotRows(it, today);
+    check("the currency page lists pilot lines only, soonest first", r.size() == 5 && r[0].name == "Night currency" && r[1].name == "Passenger currency" && r[2].name == "IPC" && r[3].name == "Medical" && r[4].name == "Flight review");
+    check("each line says how long is left", r[0].left == "Not current" && r[1].left == "Not current" && r[2].left == "Today" && r[3].left == "19 days" && r[4].left == "252 days");
+    check("lines inside their warning time are flagged", r[0].alert && r[1].alert && r[2].alert && r[3].alert && !r[4].alert);
+    check("each line says where its date came from", r[0].src == "MyFlightbook" && r[1].src == "ForeFlight file" && r[3].src == "typed"); }
+  { Config c; c.pagesOff = (1 << PAGE_SUN) | (1 << PAGE_WX); c.pageOrder = "87654321"; c.logbook = 2; Config d; configFromJson(d, configToJson(c), BOARD_ESP32);
+    check("the page choices survive saving and loading", d.pagesOff == c.pagesOff && d.pageOrder == "87654321" && d.logbook == 2); }
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
