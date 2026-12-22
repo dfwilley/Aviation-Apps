@@ -501,8 +501,8 @@ void doUpdate() {
   strftime(t, sizeof t, "Updated %a %b %d, %Y %H%M %Z", &lt); data.updated = timeOk ? t : "Clock not set";
   lastUpdatedText = data.updated.substr(timeOk ? 8 : 0);
   time_t nx = now + cfg.refreshMin * 60; struct tm nt; localtime_r(&nx, &nt); char nb[8]; strftime(nb, sizeof nb, "%H%M", &nt);
-  if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb;
-  else data.footer = "No Wi-Fi. The board updates by itself when the network is back.";
+  if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb + "    Firmware " + FW_VERSION;
+  else data.footer = std::string("No Wi-Fi. The board updates by itself when the network is back.    Firmware ") + FW_VERSION;
   if (curPage == PAGE_MAIN) showBoard();                       // an extra page on the screen stays until its time is up
 }
 
