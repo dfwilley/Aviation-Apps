@@ -136,7 +136,8 @@ struct DueItem {
   std::string name; char group = 'a';      // 'a' aircraft, 'p' pilot
   char kind = 'd';                         // 'd' due date, 'h' Hobbs hours, 'b' both (whichever comes first)
   std::string dueDate; double dueHours = 0; int warnDays = 30; double warnHours = 5;
-  std::string src;                         // "db" = from the maintenance database, "mfb" = from MyFlightbook
+  std::string src;                         // "db" = from the maintenance database, "mfb" = from MyFlightbook, "ff" = from a ForeFlight logbook file
+  int everyMonths = 0; double everyHours = 0;   // a repeating item: how often it comes round, for the settings page's Done button (0 = not set)
   std::string text;                        // fixed wording for a line with no date, such as "Not current" (always flagged)
   bool expires = false;                    // pilot currency: once the date has passed, say "Not current"
 };
@@ -214,6 +215,8 @@ inline std::string configToJson(const Config& c) {
     if (it.kind != 'd') { o["dueHours"] = it.dueHours; o["warnHours"] = it.warnHours; }
     if (it.kind != 'h') { o["dueDate"] = it.dueDate; o["warnDays"] = it.warnDays; }
     if (!it.src.empty()) o["src"] = it.src;
+    if (it.everyMonths > 0) o["everyMonths"] = it.everyMonths;
+    if (it.everyHours > 0) o["everyHours"] = it.everyHours;
   }
   std::string out; serializeJson(d, out); return out;
 }
@@ -250,6 +253,9 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
       it.group = g.empty() ? 'a' : g[0]; it.kind = k.empty() ? 'd' : k[0];
       it.dueDate = o["dueDate"] | std::string(""); it.dueHours = o["dueHours"] | 0.0;
       it.warnDays = o["warnDays"] | 30; it.warnHours = o["warnHours"] | 5.0; it.src = o["src"] | std::string("");
+      it.everyMonths = std::max(0, std::min(240, o["everyMonths"] | 0)); it.everyHours = std::max(0.0, std::min(10000.0, o["everyHours"] | 0.0));
+      // Passenger currency worked out from a ForeFlight file lapses instead of going overdue, and with too few landings there is no date at all
+      if (it.src == "ff" && it.group == 'p' && it.name != "Flight review") { it.expires = true; if (it.dueDate.empty()) it.text = "Not current"; }
       c.items.push_back(it);
     }
   }

@@ -54,7 +54,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.15.0";
+static const char* FW_VERSION = "1.16.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -672,6 +672,7 @@ void sendJson(const std::string& s, int code = 200) { server.send(code, "applica
 void setupServer() {
   server.on("/", HTTP_GET, []() { server.send_P(200, "text/html", SETTINGS_HTML); });
   server.on("/dbimport.js", HTTP_GET, []() { server.send_P(200, "application/javascript", DBIMPORT_JS); });
+  server.on("/ffimport.js", HTTP_GET, []() { server.send_P(200, "application/javascript", FFIMPORT_JS); });   // reads a ForeFlight logbook file in the browser
   server.on("/mdb.js", HTTP_GET, []() {          // Access-file reader for the import button (gzip)
     server.sendHeader("Content-Encoding", "gzip"); server.sendHeader("Cache-Control", "max-age=86400");
     server.send_P(200, "application/javascript", (const char*)MDB_JS_GZ, MDB_JS_GZ_LEN);
