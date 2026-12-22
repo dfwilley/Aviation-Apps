@@ -157,6 +157,8 @@ struct Config {
   int buttonPin = -2;            // push button that steps through the extra pages: -2 the board's usual pin, -1 none
   int backPin = -2;              // second input for stepping backwards: -2 the board's usual pin (Pico W: GP14), -1 none
   int backMode = 1;              // 1: each closing of the back pin goes back one page (a spring-return (ON)-OFF-(ON) switch, or a second button). 0: a two-position switch on the back pin sets the direction the button steps (closed = backwards)
+  int pagesOff = 0;              // extra pages switched off on the settings page, one bit each (bit 1 Weather, 2 TFRs, 3 Recent flights, 4 Fuel, 5 To Do)
+  int logbook = 0;               // which logbook the owner said he keeps, for the settings page's help: 0 not said, 1 MyFlightbook, 2 ForeFlight, 3 another or paper
   int pageMin = 5;               // minutes an extra page stays up before the main screen comes back
 };
 
@@ -209,7 +211,7 @@ inline std::string configToJson(const Config& c) {
   d["refreshMin"] = c.refreshMin; d["daCaution"] = c.daCaution; d["staleMin"] = c.staleMin;
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
   d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
-  d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
+  d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["pagesOff"] = c.pagesOff; d["logbook"] = c.logbook; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : c.items) {
     JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["group"] = std::string(1, it.group); o["kind"] = std::string(1, it.kind);
@@ -242,6 +244,8 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (d["feedUrl"].is<const char*>()) { c.feedUrl = d["feedUrl"].as<std::string>(); if (c.feedUrl.size() > 600) c.feedUrl.clear(); }
   if (d["feedDate"].is<const char*>()) c.feedDate = d["feedDate"].as<std::string>();
   if (d["pageIds"].is<const char*>()) { c.pageIds = d["pageIds"].as<std::string>(); if (c.pageIds.size() > 60) c.pageIds.resize(60); }
+  if (!d["pagesOff"].isNull()) c.pagesOff = d["pagesOff"].as<int>() & 0x3E;
+  if (!d["logbook"].isNull()) c.logbook = std::max(0, std::min(3, d["logbook"].as<int>()));
   if (!d["powerPin"].isNull()) c.powerPin = std::max(-1, std::min(48, d["powerPin"].as<int>()));
   if (!d["buttonPin"].isNull()) c.buttonPin = std::max(-2, std::min(48, d["buttonPin"].as<int>()));
   if (!d["backPin"].isNull()) c.backPin = std::max(-2, std::min(48, d["backPin"].as<int>()));

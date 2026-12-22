@@ -31,6 +31,9 @@ int main() {
   { Config d; configFromJson(d, "{\"backPin\":-9,\"backMode\":5}"); check("back pin and mode are kept in range", d.backPin == -2 && d.backMode == 1); }
   { Config c; check("a new board expects a spring-return switch or second button on the back pin", c.backMode == 1); }
   check("stepping forwards goes round the end", stepPage(PAGE_TODO, 1) == PAGE_MAIN && stepPage(PAGE_MAIN, 1) == PAGE_WX && stepPage(PAGE_FUEL, 3) == PAGE_WX);
+  check("a page that is switched off is stepped over", stepPage(PAGE_WX, 1, 1 << PAGE_NOTAM) == PAGE_FLIGHTS && stepPage(PAGE_FLIGHTS, -1, 1 << PAGE_NOTAM) == PAGE_WX && stepPage(PAGE_MAIN, -1, 1 << PAGE_TODO) == PAGE_FUEL && stepPage(PAGE_MAIN, 2, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == PAGE_FUEL);
+  check("with every extra page off the button stays on the main screen", stepPage(PAGE_MAIN, 1, 0x3E) == PAGE_MAIN && stepPage(PAGE_MAIN, -3, 0x3E) == PAGE_MAIN && pagesOn(0x3E) == 0);
+  check("the footer counts only the pages in use", pagesOn(0) == 5 && pagesOn(1 << PAGE_WX) == 4 && pagePlace(PAGE_FUEL, 0) == 4 && pagePlace(PAGE_FUEL, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == 2);
   check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_TODO && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -8) == PAGE_TODO);
   { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
     check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }

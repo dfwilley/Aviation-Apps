@@ -50,7 +50,16 @@ inline int backPinFor(const Config& c, int board) {
   return p >= 0 && p == buttonPinFor(c, board) ? -1 : p;
 }
 // The page that is `steps` away, forwards (positive) or backwards (negative), going round the end.
-inline int stepPage(int cur, int steps) { return ((cur + steps) % PAGE_COUNT + PAGE_COUNT) % PAGE_COUNT; }
+// "off" has one bit for each extra page the owner has switched off on the settings page (bit 1 Weather ... bit 5 To Do).
+// The main screen can't be switched off.
+inline bool pageOn(int p, int off) { return p == PAGE_MAIN || (p > 0 && p < PAGE_COUNT && !((off >> p) & 1)); }
+inline int stepPage(int cur, int steps, int off = 0) {
+  int dir = steps < 0 ? -1 : 1, p = ((cur % PAGE_COUNT) + PAGE_COUNT) % PAGE_COUNT;
+  for (int n = steps < 0 ? -steps : steps; n > 0; n--) { do { p = (p + dir + PAGE_COUNT) % PAGE_COUNT; } while (!pageOn(p, off)); }
+  return p;
+}
+inline int pagesOn(int off) { int n = 0; for (int p = 1; p < PAGE_COUNT; p++) if (pageOn(p, off)) n++; return n; }   // extra pages in use
+inline int pagePlace(int page, int off) { int n = 0; for (int p = 1; p <= page && p < PAGE_COUNT; p++) if (pageOn(p, off)) n++; return n; }   // "Page 2 of 3"
 
 /* ---------------- weather for several airports ---------------- */
 struct WxStation {
