@@ -105,7 +105,8 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <option value="1">Waveshare ESP32 e-Paper Driver Board</option>
 <option value="2">Custom pins</option></select>
 <div id="pins" class="g3" style="margin-top:6px"></div>
-<label for="powerPin">Display power pin</label><select id="powerPin"></select>
+<label for="powerPin">Display power pin</label><select id="powerPin" onchange="powerWarn()"></select>
+<p class="bad" id="powerWarn" style="display:none">The display power pin is the same as one of the display pins above, so it will not be switched on. Pick a different wiring choice or a different power pin.</p>
 <p class="muted">Only for a driver board with a PWR pin, such as Waveshare's e-Paper Driver HAT: the board holds this pin on so the display gets power. Leave it at None if PWR is wired to 3V3 or the board has no PWR pin. The display's VCC wire still goes to 3V3.</p>
 <p class="muted" id="pinHelp" style="display:none">On the Pico W, use GP numbers. The SCK and MOSI pins must be a matching pair: SCK on 2, 6, 18 or 22 with MOSI on 3, 7, 19 or 23, or SCK on 10, 14 or 26 with MOSI on 11, 15 or 27. Pins that can't work are replaced by the Waveshare module's pins.</p>
 <p class="muted">Changing the display or wiring restarts the board.</p>
@@ -157,9 +158,12 @@ function fill(){fillPages();['tail','station','refreshMin','daCaution','staleMin
  $('tz').value=cfg.tz||'MST7';$('panel').value=cfg.panel;$('pinPreset').value=cfg.pinPreset;
  if(!$('tachDate').value)$('tachDate').value=new Date().toISOString().slice(0,10);
  showPins();renderItems()}
-function showPins(){var custom=$('pinPreset').value=='2',p=cfg.pins||{};
+// The pins each ready-made wiring choice really uses (the same numbers as applyPreset in board_logic.h), so the greyed boxes never show stale ones.
+function presetPins(v){if(cfg.board=='pico')return{cs:9,dc:8,rst:12,busy:13,sck:10,mosi:11};if(v=='1')return{cs:15,dc:27,rst:26,busy:25,sck:13,mosi:14};return cfg.board=='esp32s3'?{cs:10,dc:9,rst:8,busy:7,sck:12,mosi:11}:{cs:5,dc:17,rst:16,busy:4,sck:18,mosi:23}}
+function powerWarn(){var w=parseInt($('powerPin').value),v=$('pinPreset').value,p=v=='2'?{}:presetPins(v),hit=false;PINS.forEach(k=>{var n=v=='2'?parseInt(($('pin_'+k)||{}).value):p[k];if(w>=0&&n==w)hit=true});$('powerWarn').style.display=hit?'':'none'}
+function showPins(){var v=$('pinPreset').value,custom=v=='2',p=custom?(cfg.pins||{}):presetPins(v);
  $('pinHelp').style.display=custom&&cfg.board=='pico'?'':'none';
- $('pins').innerHTML=PINS.map(k=>'<div><label for="pin_'+k+'">'+k.toUpperCase()+' pin</label><input id="pin_'+k+'" type="number" min="0" max="48" value="'+esc(p[k])+'" '+(custom?'':'disabled')+'></div>').join('')}
+ $('pins').innerHTML=PINS.map(k=>'<div><label for="pin_'+k+'">'+k.toUpperCase()+' pin</label><input id="pin_'+k+'" type="number" min="0" max="48" value="'+esc(p[k])+'" '+(custom?'':'disabled')+' oninput="powerWarn()"></div>').join('');if($('powerPin').options.length)powerWarn()}
 function renderItems(){var h='';(cfg.items||[]).forEach((it,i)=>{var k=it.kind||'d',hrs=k!='d',dt=k!='h';
  h+='<div class="item"><div class="g2"><div><label>Name'+(it.src=='db'?' <span class="muted">(from database)</span>':it.src=='ff'?' <span class="muted">(from ForeFlight file)</span>':'')+'</label><input data-i="'+i+'" data-k="name" value="'+esc(it.name)+'"></div>'+
  '<div><label>Group</label><select data-i="'+i+'" data-k="group"><option value="a"'+(it.group=='a'?' selected':'')+'>Aircraft</option><option value="p"'+(it.group=='p'?' selected':'')+'>Pilot</option></select></div>'+
