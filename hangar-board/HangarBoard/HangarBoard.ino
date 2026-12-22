@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.20.0";
+static const char* FW_VERSION = "1.21.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -641,8 +641,16 @@ void fillPage(PageData& pd, time_t now, int off) {
       body.clear(); body.shrink_to_fit();
       if (pd.tfrStates.empty()) pd.tfrError = "couldn't look up the airports' states";
       else {
-        code = fetchInto("https://tfr.faa.gov/tfrapi/exportTfrList", "", [&](Stream& s) { return parseTfrs(s, pd.tfrStates, pd.tfrs); });
-        if (code != 200) pd.tfrError = errText(code).c_str();
+        // The whole list is read first and then picked through (it is about 30 KB). Reading it as it arrived, as the
+        // weather lists are, failed on a real board with "unexpected answer": the FAA server's answer isn't always
+        // the plain, unbroken text that needs. Anything ahead of the list's opening bracket is skipped.
+        std::string list;
+        if (!httpGet("https://tfr.faa.gov/tfrapi/exportTfrList", list, code)) pd.tfrError = errText(code).c_str();
+        else {
+          size_t at = list.find('[');
+          if (at == std::string::npos || !parseTfrs(list.substr(at), pd.tfrStates, pd.tfrs)) pd.tfrError = tfrOddAnswer(list);
+        }
+        list.clear(); list.shrink_to_fit();
       }
       // SIGMETs and G-AIRMETs over or near the same airports. 204 is the weather server's way of saying "none right now".
       if (pts.empty()) pd.hazError = "couldn't look up where the airports are";

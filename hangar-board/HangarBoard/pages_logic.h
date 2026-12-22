@@ -236,6 +236,12 @@ inline bool parseTfrs(In&& in, const std::vector<std::string>& states, std::vect
   }
   return true;
 }
+// What to say when the TFR list can't be read: how long the answer was and how it began, so the cause can be found from the screen.
+inline std::string tfrOddAnswer(const std::string& body) {
+  std::string start;
+  for (size_t i = 0; i < body.size() && start.size() < 14; i++) { unsigned char c = (unsigned char)body[i]; if (c >= 32 && c < 127) start += (char)c; else if (start.empty() || start.back() != '?') start += '?'; }
+  return "unexpected answer, " + std::to_string(body.size()) + " characters starting " + (start.empty() ? std::string("with nothing") : start);
+}
 inline std::string tfrTypeText(const std::string& t) {
   std::string u = upperText(t);
   if (u == "VIP") return "VIP movement";
