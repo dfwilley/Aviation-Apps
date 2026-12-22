@@ -55,10 +55,16 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div class="row" style="margin-top:10px"><button class="primary" onclick="mfbConnect()" id="mfbGo">Connect</button><button onclick="mfbCheck()" id="mfbNow">Check now</button><button onclick="mfbOff()" id="mfbStop">Disconnect</button></div>
 <p class="muted">The board reads your latest flights a few times a day and uses the highest ending Hobbs for this aircraft. It can only read, and it never lowers a Hobbs you typed above. For the medical, flight review, passenger and night currency lines, your MyFlightbook client also needs the currency permission; tick the box and tap Connect again. You approve it on MyFlightbook's own site, so the board never sees your password. <a id="mfbHelp" href="https://dfwilley.github.io/Aviation-Apps/hangar-board/mfb.html" target="_blank" rel="noopener">One-time setup steps</a></p></div>
 
+<h2 id="ff">ForeFlight logbook</h2>
+<div class="card"><p class="muted">ForeFlight has no way for a board to read a logbook by itself, so this reads a file you export. On a computer, sign in at plan.foreflight.com, open <b>Logbook</b>, then <b>Export</b>, and download the CSV file. Pick that file here. It is read on this phone or computer; only the Hobbs time and the dates below go to the board.</p>
+<input type="file" id="ffFile" accept=".csv,text/csv,text/plain">
+<div id="ffOut" style="margin-top:8px"></div></div>
+
 <h2>Due items</h2>
 <div class="card"><div id="items"></div>
 <div class="row"><button onclick="addItem('a')">+ Aircraft item</button><button onclick="addItem('p')">+ Pilot item</button></div>
-<p class="muted">Items turn red (or get a ⚠ on black-and-white screens) when they're within the warning window or overdue.</p></div>
+<p class="muted">Items turn red (or get a ⚠ on black-and-white screens) when they're within the warning window or overdue.</p>
+<p class="muted">For something that comes round again, such as an annual condition inspection (12 months) or an oil change (50 hours), fill in Repeats every. When the job is done, put in the date it was done and tap <b>Done</b>: the next due date is set to the end of the month that many months later, and the next due Hobbs to the Hobbs time above plus the hours. Then tap Save.</p></div>
 
 <h2>Note</h2>
 <div class="card"><textarea id="note" maxlength="240" placeholder="Check left brake pad at next flight"></textarea></div>
@@ -147,17 +153,30 @@ function showPins(){var custom=$('pinPreset').value=='2',p=cfg.pins||{};
  $('pinHelp').style.display=custom&&cfg.board=='pico'?'':'none';
  $('pins').innerHTML=PINS.map(k=>'<div><label for="pin_'+k+'">'+k.toUpperCase()+' pin</label><input id="pin_'+k+'" type="number" min="0" max="48" value="'+esc(p[k])+'" '+(custom?'':'disabled')+'></div>').join('')}
 function renderItems(){var h='';(cfg.items||[]).forEach((it,i)=>{var k=it.kind||'d',hrs=k!='d',dt=k!='h';
- h+='<div class="item"><div class="g2"><div><label>Name'+(it.src=='db'?' <span class="muted">(from database)</span>':'')+'</label><input data-i="'+i+'" data-k="name" value="'+esc(it.name)+'"></div>'+
+ h+='<div class="item"><div class="g2"><div><label>Name'+(it.src=='db'?' <span class="muted">(from database)</span>':it.src=='ff'?' <span class="muted">(from ForeFlight file)</span>':'')+'</label><input data-i="'+i+'" data-k="name" value="'+esc(it.name)+'"></div>'+
  '<div><label>Group</label><select data-i="'+i+'" data-k="group"><option value="a"'+(it.group=='a'?' selected':'')+'>Aircraft</option><option value="p"'+(it.group=='p'?' selected':'')+'>Pilot</option></select></div>'+
  '<div><label>Due by</label><select data-i="'+i+'" data-k="kind"><option value="d"'+(k=='d'?' selected':'')+'>Date</option><option value="h"'+(k=='h'?' selected':'')+'>Hobbs hours</option><option value="b"'+(k=='b'?' selected':'')+'>Hours or date, whichever first</option></select></div>'+
  (hrs?'<div><label>Due at Hobbs</label><input type="number" step="0.1" data-i="'+i+'" data-k="dueHours" value="'+esc(it.dueHours)+'"></div>':'')+
  (dt?'<div><label>Due date</label><input type="date" data-i="'+i+'" data-k="dueDate" value="'+esc(it.dueDate)+'"></div>':'')+
  (hrs?'<div><label>Warn within (hours)</label><input type="number" step="0.5" data-i="'+i+'" data-k="warnHours" value="'+esc(it.warnHours==null?5:it.warnHours)+'"></div>':'')+
  (dt?'<div><label>Warn within (days)</label><input type="number" data-i="'+i+'" data-k="warnDays" value="'+esc(it.warnDays==null?30:it.warnDays)+'"></div>':'')+
+ (dt?'<div><label>Repeats every (months)</label><input type="number" min="0" max="240" data-i="'+i+'" data-k="everyMonths" value="'+esc(it.everyMonths||'')+'" placeholder="not set"></div>':'')+
+ (hrs?'<div><label>Repeats every (hours)</label><input type="number" min="0" step="0.5" data-i="'+i+'" data-k="everyHours" value="'+esc(it.everyHours||'')+'" placeholder="not set"></div>':'')+
+ ((dt&&it.everyMonths>0)||(hrs&&it.everyHours>0)?'<div><label>Done on</label><input type="date" id="done_'+i+'" value="'+todayIso()+'"></div><div style="display:flex;align-items:flex-end"><button class="primary" onclick="doneItem('+i+')" style="width:100%">Done</button></div>':'')+
  '<div style="display:flex;align-items:flex-end"><button onclick="delItem('+i+')" style="width:100%">Remove</button></div></div></div>'});
  $('items').innerHTML=h||'<p class="muted">No items yet.</p>';
  document.querySelectorAll('#items [data-k]').forEach(el=>el.addEventListener('change',function(){var it=cfg.items[+this.dataset.i],k=this.dataset.k,v=this.value;
-  if(['dueHours','warnHours','warnDays'].indexOf(k)>=0)v=parseFloat(v);it[k]=v;if(k=='name'&&it.src=='db')it.src='';if(k=='kind')renderItems()}))}
+  if(['dueHours','warnHours','warnDays','everyMonths','everyHours'].indexOf(k)>=0)v=parseFloat(v)||0;it[k]=v;if(k=='name'&&it.src)it.src='';if(k=='kind'||k=='everyMonths'||k=='everyHours')renderItems()}))}
+function todayIso(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+// A repeating item was done: the next date is the end of the month that many months after the day it was done (the rule for
+// inspections), and the next Hobbs is the Hobbs time on this page plus the hours.
+function nextDue(it,doneIso,hobbs){var o={},k=it.kind||'d';
+ if(k!='h'&&it.everyMonths>0&&/^\d{4}-\d{2}-\d{2}$/.test(doneIso)){var p=doneIso.split('-'),d=new Date(Date.UTC(+p[0],+p[1]-1+it.everyMonths+1,0));o.dueDate=d.toISOString().slice(0,10)}
+ if(k!='d'&&it.everyHours>0&&hobbs>0)o.dueHours=Math.round((hobbs+it.everyHours)*10)/10;
+ return o}
+function doneItem(i){var it=cfg.items[i],hobbs=parseFloat($('tach').value)||0,n=nextDue(it,$('done_'+i).value||todayIso(),hobbs),k=it.kind||'d';
+ if(k!='d'&&it.everyHours>0&&!(hobbs>0)){msg('Type the current Hobbs time first, so the next due Hobbs can be worked out.','bad');return}
+ Object.assign(it,n);if(it.src=='db')it.src='';renderItems();msg('Next due set for '+it.name+'. Tap Save to keep it.','ok')}
 function addItem(g){cfg.items=cfg.items||[];cfg.items.push({name:'',group:g,kind:'d',dueDate:'',warnDays:30});renderItems()}
 function delItem(i){cfg.items.splice(i,1);renderItems()}
 function gather(){cfg.feedUrl=$('feedUrl').value.trim();cfg.pageIds=$('pageIds').value.trim().toUpperCase();cfg.buttonPin=parseInt($('buttonPin').value);cfg.backPin=parseInt($('backPin').value);cfg.backMode=parseInt($('backMode').value)?1:0;cfg.pageMin=parseInt($('pageMin').value)||5;['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
@@ -210,6 +229,22 @@ function feedForget(){post('/api/feed/check',{url:$('feedUrl').value.trim(),key:
 function feedCheck(){var b={url:$('feedUrl').value.trim()},k=$('feedKey').value.trim();if(k)b.key=k;post('/api/feed/check',b).then(()=>{$('feedKey').value='';$('feedStatus').textContent='Fetching the file…';feedReload=true;clearTimeout(feedTimer);feedTimer=setTimeout(feedLoad,3000)})}
 feedLoad();
 
+var ffRes=null;
+$('ffFile').addEventListener('change',function(){var f=this.files&&this.files[0];if(!f)return;var out=$('ffOut');out.innerHTML='<p class="muted">Reading '+esc(f.name)+'…</p>';
+ Promise.all([loadScript('/ffimport.js'),f.text()]).then(r=>{
+  var res=importForeFlight(r[1],{tail:$('tail').value||cfg.tail});ffRes=res;
+  var h='<p><b>'+res.flights+' flights</b> <span class="muted">(newest '+fmtD(res.newest)+')</span></p><table style="width:100%;border-collapse:collapse;font-size:15px">';
+  if(res.hobbs)h+='<tr style="border-top:1px solid #ddd"><td style="padding:6px 4px"><b>Hobbs</b><br><span class="muted">highest ending Hobbs for '+esc($('tail').value||cfg.tail)+'</span></td><td style="padding:6px 4px;text-align:right">'+res.hobbs.value.toFixed(1)+'<br><span class="muted">'+fmtD(res.hobbs.date)+'</span></td></tr>';
+  res.items.forEach(it=>{h+='<tr style="border-top:1px solid #ddd"><td style="padding:6px 4px"><b>'+esc(it.name)+'</b>'+(it.name=='Flight review'?'<br><span class="muted">last one '+fmtD(res.review.date)+'</span>':'<br><span class="muted">three landings in 90 days'+(it.name.indexOf('Night')==0?', night full stop':'')+'</span>')+'</td><td style="padding:6px 4px;text-align:right">'+(it.none?'<span class="bad">Not current</span>':'through '+fmtD(it.dueDate))+'</td></tr>'});
+  h+='</table>';res.notes.forEach(n=>{h+='<p class="muted">'+esc(n)+'</p>'});
+  h+='<p class="muted">Passenger currency counts landings in every aircraft in the file and does not separate airplane classes or tailwheel. Night uses the night full-stop landings as logged. Check it against your own logbook.</p>';
+  h+='<button class="primary" onclick="applyFf()" style="width:100%">Use these</button><p class="muted">Then tap Save at the bottom. Pick a newer export any time to bring the board up to date.</p>';
+  out.innerHTML=h;
+ }).catch(e=>{ffRes=null;out.innerHTML='<p class="bad">Couldn\'t read that file: '+esc(e&&e.message||e)+'.</p>'})});
+function applyFf(){if(!ffRes)return;var keep=(cfg.items||[]).filter(it=>it.src!='ff');
+ cfg.items=keep.concat(ffRes.items.map(it=>({name:it.name,group:'p',kind:'d',dueDate:it.dueDate||'',warnDays:it.warnDays,src:'ff'})));
+ if(ffRes.hobbs&&ffRes.hobbs.value>(parseFloat($('tach').value)||0)){$('tach').value=ffRes.hobbs.value.toFixed(1);$('tachDate').value=ffRes.hobbs.date}
+ renderItems();msg('ForeFlight dates added under Due items. Tap Save to send them to the board.','ok')}
 var lastImport=null;
 function loadScript(src){return new Promise((ok,bad)=>{if(window.MDBReader&&src=='/mdb.js')return ok();var s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=bad;document.head.appendChild(s)})}
 function fmtD(s){if(!s)return'';var p=s.split('-');var m=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+p[1]-1];return m+' '+(+p[2])+', '+p[0]}
@@ -308,6 +343,85 @@ static const char DBIMPORT_JS[] PROGMEM = R"WEB(/* Hangar Board — read due ite
   }
   root.importMaintenance = importMaintenance;
   if (typeof module !== 'undefined' && module.exports) module.exports = { importMaintenance: importMaintenance };
+})(typeof window !== 'undefined' ? window : globalThis);
+)WEB";
+static const char FFIMPORT_JS[] PROGMEM = R"WEB(/* Hangar Board — read a ForeFlight Logbook export (the CSV file from ForeFlight on the Web, Logbook, Export).
+   Works out the latest Hobbs for one aircraft, the flight review date, and day and night passenger currency.
+   The file is read in the browser; only the few results are sent to the board. Works in Node for tests. */
+(function (root) {
+  'use strict';
+  function parseCsv(text) {            // quoted fields, doubled quotes, commas and line breaks inside quotes
+    var rows = [], row = [], cell = '', q = false, i = 0, c;
+    text = String(text || '').replace(/^\uFEFF/, '');
+    for (; i < text.length; i++) {
+      c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows;
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function isoOf(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
+  function dateOf(s) {                 // "2026-11-30", "2026-11-30 00:00", "11/30/2026" or "11/30/26" -> "2026-11-30"
+    s = String(s || '').trim(); var m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s);
+    if (m) return valid(+m[1], +m[2], +m[3]);
+    m = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/.exec(s);
+    if (m) return valid(+m[3] < 100 ? 2000 + +m[3] : +m[3], +m[1], +m[2]);
+    return '';
+  }
+  function valid(y, m, d) { return y > 1900 && m >= 1 && m <= 12 && d >= 1 && d <= 31 ? isoOf(y, m, d) : ''; }
+  function addDays(iso, n) { var p = iso.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)); return isoOf(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); }
+  function endOfMonthAfter(iso, months) {   // the last day of the month that many calendar months later
+    var p = iso.split('-'), d = new Date(Date.UTC(+p[0], +p[1] - 1 + months + 1, 0)); return isoOf(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
+  }
+  function num(s) { var v = parseFloat(String(s == null ? '' : s).replace(/,/g, '')); return isFinite(v) ? v : 0; }
+  function yes(s) { return /^(x|true|yes|y|1)$/i.test(String(s == null ? '' : s).trim()); }
+  function tailKey(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+
+  // The date through which three landings in 90 days still holds: 90 days after the flight that holds the third most recent landing.
+  function currentThrough(flights, count) {
+    var have = 0;
+    for (var i = 0; i < flights.length; i++) { have += count(flights[i]); if (have >= 3) return addDays(flights[i].date, 90); }
+    return '';
+  }
+
+  function importForeFlight(text, opts) {
+    opts = opts || {};
+    var rows = parseCsv(text), head = -1, col = {}, i;
+    for (i = 0; i < rows.length; i++) {
+      var names = rows[i].map(function (c) { return String(c).trim(); });
+      if (names.indexOf('Date') >= 0 && names.indexOf('AircraftID') >= 0) { head = i; names.forEach(function (n, k) { if (n && col[n] == null) col[n] = k; }); break; }
+    }
+    if (head < 0) throw new Error('this is not a ForeFlight logbook export (no Flights table with Date and AircraftID columns)');
+    function get(r, name) { return col[name] == null ? '' : (r[col[name]] == null ? '' : r[col[name]]); }
+    var flights = [];
+    for (i = head + 1; i < rows.length; i++) {
+      var r = rows[i], date = dateOf(get(r, 'Date')); if (!date) continue;      // skips blank lines and the row of column types
+      var dayLdg = num(get(r, 'DayLandingsFullStop')), nightLdg = num(get(r, 'NightLandingsFullStop')), all = num(get(r, 'AllLandings'));
+      flights.push({ date: date, tail: tailKey(get(r, 'AircraftID')), landings: Math.max(all, dayLdg + nightLdg), night: nightLdg,
+                     hobbs: num(get(r, 'HobbsEnd')), review: yes(get(r, 'FlightReview')) || yes(get(r, 'CheckRide')) });
+    }
+    if (!flights.length) throw new Error('the file has a Flights table but no flights in it');
+    flights.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });    // newest first
+    var want = tailKey(opts.tail), res = { flights: flights.length, newest: flights[0].date, hobbs: null, review: null, items: [], notes: [] };
+    flights.forEach(function (f) { if (want && f.tail === want && f.hobbs > 0 && (!res.hobbs || f.hobbs > res.hobbs.value)) res.hobbs = { value: Math.round(f.hobbs * 10) / 10, date: f.date }; });
+    for (i = 0; i < flights.length; i++) if (flights[i].review) { res.review = { date: flights[i].date, due: endOfMonthAfter(flights[i].date, 24) }; break; }
+    if (res.review) res.items.push({ name: 'Flight review', dueDate: res.review.due, warnDays: 60 });
+    else res.notes.push('No flight is marked as a flight review or checkride, so no flight review line was made. Add one by hand under Due items.');
+    var day = currentThrough(flights, function (f) { return f.landings; }), night = currentThrough(flights, function (f) { return f.night; });
+    // A date with fewer than three landings behind it is given as the newest flight's date, which is already past or soon will be: "Not current".
+    res.items.push({ name: 'Passengers', dueDate: day || '', warnDays: 14, none: !day });
+    res.items.push({ name: 'Night passengers', dueDate: night || '', warnDays: 14, none: !night });
+    if (!res.hobbs) res.notes.push(want ? 'No flight in ' + (opts.tail || '') + ' has an ending Hobbs, so the Hobbs time was left alone.' : 'No aircraft is set on the Board card, so the Hobbs time was left alone.');
+    return res;
+  }
+
+  root.importForeFlight = importForeFlight; root.ffParseCsv = parseCsv; root.ffEndOfMonthAfter = endOfMonthAfter;
+  if (typeof module !== 'undefined' && module.exports) module.exports = { importForeFlight: importForeFlight, parseCsv: parseCsv, endOfMonthAfter: endOfMonthAfter, addDays: addDays };
 })(typeof window !== 'undefined' ? window : globalThis);
 )WEB";
 static const uint8_t MDB_JS_GZ[] PROGMEM = {

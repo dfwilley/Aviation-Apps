@@ -33,6 +33,17 @@ int main() {
   check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_TODO && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -8) == PAGE_TODO);
   { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
     check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }
+  // repeating items and ForeFlight lines (1.16)
+  { Config c; DueItem it; it.name = "Annual condition inspection"; it.kind = 'b'; it.dueDate = "2027-06-30"; it.dueHours = 150; it.everyMonths = 12; it.everyHours = 100; c.items.push_back(it);
+    DueItem pl; pl.name = "Oil"; c.items.push_back(pl);
+    Config d; configFromJson(d, configToJson(c));
+    check("how often an item repeats survives saving and loading", d.items.size() == 2 && d.items[0].everyMonths == 12 && d.items[0].everyHours > 99.9 && d.items[1].everyMonths == 0 && configToJson(d).find("\"everyMonths\":12") != std::string::npos);
+    Config f; configFromJson(f, "{\"tach\":10,\"items\":[{\"name\":\"Flight review\",\"group\":\"p\",\"kind\":\"d\",\"dueDate\":\"2027-03-31\",\"src\":\"ff\"},"
+      "{\"name\":\"Passengers\",\"group\":\"p\",\"kind\":\"d\",\"dueDate\":\"2026-11-01\",\"src\":\"ff\"},{\"name\":\"Night passengers\",\"group\":\"p\",\"kind\":\"d\",\"dueDate\":\"\",\"src\":\"ff\",\"everyMonths\":9999}]}");
+    BoardData b; fillItems(b, f, daysFromCivil(2026, 12, 21));
+    bool lapsed = false, none = false, review = false;
+    for (auto& l : b.pilot) { if (l.label == "Passengers" && l.value == "Not current" && l.alert) lapsed = true; if (l.label == "Night passengers" && l.value == "Not current" && l.alert) none = true; if (l.label == "Flight review" && l.value == "Mar 31, 2027") review = true; }
+    check("ForeFlight passenger lines say Not current when lapsed or without a date", f.items.size() == 3 && lapsed && none && review && f.items[2].everyMonths == 240); }
   { Config d; configFromJson(d, "{\"pageMin\":500,\"buttonPin\":-9}"); check("page time and pin are kept in range", d.pageMin == 30 && d.buttonPin == -2); }
 
   // weather for several airports
