@@ -1,0 +1,76 @@
+{
+ "schema": 1,
+ "source": "AirNav airport pages, read once a day. Call the FBO to confirm a price.",
+ "fuel": [
+  {
+   "id": "KTUS",
+   "name": "Tucson International",
+   "fbo": "Executive Air Tucson",
+   "full": 8.3
+  },
+  {
+   "id": "KRYN",
+   "name": "Ryan Field",
+   "fbo": "World Fuel Services (Velocity Air)",
+   "self": 7.45,
+   "full": 8.45
+  },
+  {
+   "id": "KAVQ",
+   "name": "Marana Regional",
+   "fbo": "Tucson Aeroservice Center",
+   "self": 7.45,
+   "full": 8.05,
+   "posted": "2026-12-17"
+  },
+  {
+   "id": "E77",
+   "name": "San Manuel",
+   "fbo": "San Manuel-Ray Blair Airport",
+   "self": 6.85,
+   "posted": "2026-11-12"
+  },
+  {
+   "id": "E95",
+   "name": "Benson Municipal",
+   "fbo": "City of Benson",
+   "self": 6.95,
+   "full": 6.99
+  },
+  {
+   "id": "E60",
+   "name": "Eloy Municipal",
+   "fbo": "Bel America",
+   "self": 6.95,
+   "posted": "2026-12-11"
+  },
+  {
+   "id": "KOLS",
+   "name": "Nogales International",
+   "fbo": "Copper Mountain Air",
+   "full": 7.95
+  },
+  {
+   "id": "KFHU",
+   "name": "Sierra Vista Municipal",
+   "fbo": "City of Sierra Vista",
+   "self": 7.12,
+   "full": 7.32,
+   "posted": "2026-12-17"
+  },
+  {
+   "id": "KCGZ",
+   "name": "Casa Grande Municipal",
+   "fbo": "Phillips 66",
+   "self": 7.05,
+   "full": 7.85
+  },
+  {
+   "id": "P08",
+   "name": "Coolidge Municipal",
+   "fbo": "Skyflight Services",
+   "self": 6.22
+  }
+ ],
+ "fuelCheckedAt": "2026-12-22T12:08:00Z"
+}

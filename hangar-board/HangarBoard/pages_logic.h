@@ -5,9 +5,9 @@
 
 namespace hb {
 
-enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_FLIGHTS, PAGE_FUEL, PAGE_TODO, PAGE_COUNT };   // the order the button steps through. PAGE_NOTAM is the TFR page (NOTAMs were taken off in 1.11)
+enum Page { PAGE_MAIN = 0, PAGE_WX, PAGE_NOTAM, PAGE_FLIGHTS, PAGE_FUEL, PAGE_TODO, PAGE_SUN, PAGE_OUTLOOK, PAGE_CURRENCY, PAGE_COUNT };   // the order the button steps through. PAGE_NOTAM is the TFR page (NOTAMs were taken off in 1.11)
 inline const char* pageName(int p) {
-  static const char* n[] = {"Main", "Weather", "TFRs", "Recent flights", "Fuel prices", "To Do list"};
+  static const char* n[] = {"Main", "Weather", "TFRs", "Recent flights", "Fuel prices", "To Do list", "Sun and moon", "Forecast outlook", "Pilot currency"};
   return p >= 0 && p < PAGE_COUNT ? n[p] : "";
 }
 
@@ -50,7 +50,34 @@ inline int backPinFor(const Config& c, int board) {
   return p >= 0 && p == buttonPinFor(c, board) ? -1 : p;
 }
 // The page that is `steps` away, forwards (positive) or backwards (negative), going round the end.
-inline int stepPage(int cur, int steps) { return ((cur + steps) % PAGE_COUNT + PAGE_COUNT) % PAGE_COUNT; }
+// "off" has one bit for each extra page the owner has switched off on the settings page (bit 1 Weather ... bit 8 Pilot currency).
+// The main screen can't be switched off.
+inline bool pageOn(int p, int off) { return p == PAGE_MAIN || (p > 0 && p < PAGE_COUNT && !((off >> p) & 1)); }
+// "order" is the order the owner put the extra pages in on the settings page, as page-number digits ("12345678"
+// unless he moved one). A digit that isn't a page, or comes twice, is dropped, and a page that is missing (one added
+// in a later version) goes on the end, so an order saved by older firmware still holds.
+inline std::string pageOrderOk(const std::string& order) {
+  bool seen[PAGE_COUNT] = {false}; std::string out;
+  for (char ch : order) { int p = ch - '0'; if (p >= 1 && p < PAGE_COUNT && !seen[p]) { seen[p] = true; out += ch; } }
+  for (int p = 1; p < PAGE_COUNT; p++) if (!seen[p]) out += (char)('0' + p);
+  return out;
+}
+// The pages the button steps through: the main screen, then each extra page that is on, in the owner's order.
+inline std::vector<int> pageSeq(int off = 0, const std::string& order = "") {
+  std::vector<int> seq{PAGE_MAIN};
+  for (char ch : pageOrderOk(order)) if (pageOn(ch - '0', off)) seq.push_back(ch - '0');
+  return seq;
+}
+inline int stepPage(int cur, int steps, int off = 0, const std::string& order = "") {
+  std::vector<int> seq = pageSeq(off, order); int n = (int)seq.size(), at = 0;
+  for (int i = 0; i < n; i++) if (seq[i] == cur) at = i;       // a page just switched off counts as the main screen
+  return seq[((at + steps) % n + n) % n];
+}
+inline int pagesOn(int off) { return (int)pageSeq(off).size() - 1; }                                  // extra pages in use
+inline int pagePlace(int page, int off, const std::string& order = "") {                             // "Page 2 of 3"
+  std::vector<int> seq = pageSeq(off, order); for (int i = 0; i < (int)seq.size(); i++) if (seq[i] == page) return i;
+  return 0;
+}
 
 /* ---------------- weather for several airports ---------------- */
 struct WxStation {
@@ -587,6 +614,105 @@ inline int pickWifi(const std::vector<WifiNet>& nets, const std::vector<std::str
 }
 
 /* ---------------- everything one extra page shows ---------------- */
+/* ---------------- Sun and moon ---------------- */
+// Times are minutes after local midnight; -1 where the sun doesn't rise or set that day.
+struct SunMoon {
+  bool have = false; int rise = -1, set = -1, dawn = -1, dusk = -1, riseTomorrow = -1, setTomorrow = -1;
+  double moonAge = 0, moonFrac = 0; int moonLit = 0; std::string moonName, nextFull, nextNew;   // age in days since new; frac 0 new, 0.5 full
+};
+inline std::string hhmm(int min) { if (min < 0) return "--"; char b[8]; min = ((min % 1440) + 1440) % 1440; snprintf(b, sizeof b, "%02d%02d", min / 60, min % 60); return b; }
+inline std::string isoOfDays(long days) { int y, m, d; civilFromDays(days, y, m, d); char b[16]; snprintf(b, sizeof b, "%04d-%02d-%02d", y, m, d); return b; }
+// The moon's place in its month, from the average length of a month (29.53 days) counted from the new moon of
+// January 6, 2000 at 1814 UTC. Good to about half a day, which is plenty for "how dark will tonight be".
+inline double moonFraction(long epoch) { double f = fmod((epoch - 947182440.0) / 86400.0 / 29.530588853, 1.0); return f < 0 ? f + 1 : f; }
+inline const char* moonPhaseName(double f) {
+  static const char* n[] = {"New moon", "Waxing crescent", "First quarter", "Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"};
+  return n[(int)floor(f * 8 + 0.5) % 8];
+}
+inline SunMoon sunMoonFor(double lat, double lon, long nowEpoch, int tzOffsetMin) {
+  SunMoon s; long days = (nowEpoch + tzOffsetMin * 60L) / 86400; int y, m, d; double a, b;
+  auto local = [&](double utcMin) { return (((int)lround(utcMin) + tzOffsetMin) % 1440 + 1440) % 1440; };
+  civilFromDays(days, y, m, d);
+  if (sunTimesUTC(y, m, d, lat, lon, a, b)) { s.rise = local(a); s.set = local(b); }
+  if (sunTimesUTC(y, m, d, lat, lon, a, b, 96)) { s.dawn = local(a); s.dusk = local(b); }
+  civilFromDays(days + 1, y, m, d);
+  if (sunTimesUTC(y, m, d, lat, lon, a, b)) { s.riseTomorrow = local(a); s.setTomorrow = local(b); }
+  s.moonFrac = moonFraction(nowEpoch); s.moonAge = s.moonFrac * 29.530588853;
+  s.moonLit = (int)lround((1 - cos(2 * 3.14159265358979 * s.moonFrac)) / 2 * 100); s.moonName = moonPhaseName(s.moonFrac);
+  double toFull = fmod(0.5 - s.moonFrac + 1, 1.0) * 29.530588853, toNew = (1 - s.moonFrac) * 29.530588853;
+  s.nextFull = isoOfDays((long)floor((nowEpoch + tzOffsetMin * 60L + toFull * 86400) / 86400));
+  s.nextNew = isoOfDays((long)floor((nowEpoch + tzOffsetMin * 60L + toNew * 86400) / 86400));
+  s.have = true; return s;
+}
+
+/* ---------------- Forecast outlook (the TAF hour by hour) ---------------- */
+// Flight category from visibility (miles) and ceiling (feet): 0 VFR, 1 MVFR, 2 IFR, 3 LIFR.
+inline int fltCatOf(double vis, int ceil) {
+  if ((vis >= 0 && vis < 1) || ceil < 500) return 3;
+  if ((vis >= 0 && vis < 3) || ceil < 1000) return 2;
+  if ((vis >= 0 && vis <= 5) || ceil <= 3000) return 1;
+  return 0;
+}
+inline const char* fltCatName(int c) { static const char* n[] = {"VFR", "MVFR", "IFR", "LIFR"}; return c >= 0 && c < 4 ? n[c] : "--"; }
+const int OUTLOOK_HOURS = 24;
+struct OutlookRow {
+  std::string id, note; bool have = false, bad = false;
+  int cat[OUTLOOK_HOURS], tempo[OUTLOOK_HOURS], wind[OUTLOOK_HOURS];   // each hour: the expected category (-1 past the forecast's end), a worse one "at times" (-1 none), the strongest wind or gust in knots
+  OutlookRow() { for (int i = 0; i < OUTLOOK_HOURS; i++) { cat[i] = tempo[i] = -1; wind[i] = 0; } }
+};
+// tafJson: aviationweather.gov taf?ids=A,B&format=json. startEpoch: the top of the current hour.
+inline std::vector<OutlookRow> fillOutlook(const std::vector<std::string>& ids, const std::string& tafJson, long startEpoch) {
+  std::vector<OutlookRow> out;
+  for (auto& id : ids) { OutlookRow r; r.id = id; out.push_back(r); }
+  JsonDocument d; if (tafJson.empty() || deserializeJson(d, tafJson) || !d.is<JsonArray>()) return out;
+  for (JsonObject o : d.as<JsonArray>()) {
+    std::string id = o["icaoId"] | std::string(""); for (auto& ch : id) ch = toupper((unsigned char)ch);
+    OutlookRow* r = nullptr;
+    for (auto& w : out) if (!w.have && (w.id == id || (id.size() == 4 && id[0] == 'K' && w.id == id.substr(1)))) { r = &w; break; }
+    if (!r || !o["fcsts"].is<JsonArray>()) continue;
+    double baseVis = -1; int baseCeil = 99999;                 // a BECMG group that leaves visibility or clouds out keeps what came before
+    for (JsonObject f : o["fcsts"].as<JsonArray>()) {
+      long from = f["timeFrom"] | 0L, to = f["timeTo"] | 0L; if (!from || to <= from) continue;
+      std::string chg = f["fcstChange"] | std::string(""); bool attimes = chg == "TEMPO" || chg == "PROB" || !f["probability"].isNull();
+      std::string vs; char t[16]; if (f["visib"].is<const char*>()) vs = f["visib"].as<std::string>(); else if (!f["visib"].isNull()) { snprintf(t, sizeof t, "%g", f["visib"].as<double>()); vs = t; }
+      double vis = parseVisib(vs); int ceil = 99999; bool sky = false;
+      for (JsonObject cl : f["clouds"].as<JsonArray>()) { sky = true; std::string cov = cl["cover"] | std::string(""); int base = cl["base"] | -1; if ((cov == "BKN" || cov == "OVC" || cov == "OVX") && base >= 0) ceil = std::min(ceil, base); }
+      if (!f["vertVis"].isNull()) { sky = true; ceil = std::min(ceil, (int)(f["vertVis"].as<double>() * 100)); }
+      if (!attimes) { if (chg == "BECMG") { if (vis < 0) vis = baseVis; if (!sky) ceil = baseCeil; } baseVis = vis; baseCeil = ceil; }
+      else { if (vis < 0) vis = baseVis; if (!sky) ceil = baseCeil; }
+      int c = fltCatOf(vis, ceil), w = std::max(f["wspd"] | 0, f["wgst"] | 0);
+      for (int h = 0; h < OUTLOOK_HOURS; h++) {
+        long t0 = startEpoch + h * 3600L; if (t0 + 3600 <= from || t0 >= to) continue;
+        if (attimes) { r->tempo[h] = std::max(r->tempo[h], c); r->wind[h] = std::max(r->wind[h], w); }
+        else { r->cat[h] = c; r->wind[h] = std::max(r->wind[h], w); }
+      }
+    }
+    for (int h = 0; h < OUTLOOK_HOURS; h++) { if (r->cat[h] >= 0) r->have = true; if (r->tempo[h] <= r->cat[h]) r->tempo[h] = -1; if (r->cat[h] < 0) r->tempo[h] = -1; }
+    std::string raw = o["rawTAF"] | std::string(""); if (!raw.empty()) { TafAlert a = scanTaf(raw); r->note = a.summary; r->bad = a.bad; }
+  }
+  return out;
+}
+
+/* ---------------- Pilot currency ---------------- */
+struct PilotRow { std::string name, date, left, src; bool alert = false; long sortKey = 0; };
+// Every Pilot line with its date and the days left, soonest first. todayDays = local days since 1970.
+inline std::vector<PilotRow> pilotRows(const std::vector<DueItem>& items, long todayDays) {
+  std::vector<PilotRow> out; char t[32];
+  for (auto& it : items) {
+    if (it.group != 'p' || it.name.empty()) continue;
+    PilotRow r; r.name = it.name; r.src = it.src == "mfb" ? "MyFlightbook" : it.src == "ff" ? "ForeFlight file" : "typed";
+    int y, m, d;
+    if (!parseDate(it.dueDate, y, m, d)) { if (it.text.empty()) continue; r.left = it.text; r.date = "--"; r.alert = true; r.sortKey = -(1L << 20); out.push_back(r); continue; }
+    long left = daysFromCivil(y, m, d) - todayDays; r.date = fmtDate(it.dueDate); r.sortKey = left;
+    if (left < 0) { r.left = it.expires ? "Not current" : "OVERDUE"; r.alert = true; }
+    else if (left == 0) { r.left = "Today"; r.alert = true; }
+    else { snprintf(t, sizeof t, "%ld day%s", left, left == 1 ? "" : "s"); r.left = t; r.alert = left <= it.warnDays; }
+    out.push_back(r);
+  }
+  std::sort(out.begin(), out.end(), [](const PilotRow& a, const PilotRow& b) { return a.sortKey < b.sortKey; });
+  return out;
+}
+
 struct PageData {
   int page = PAGE_MAIN; std::string tail, updated, footer, error;
   std::vector<std::string> ids;
@@ -597,6 +723,9 @@ struct PageData {
   std::vector<TodoItem> todo; int todoSoon = 0, todoOpen = 0; bool todoSetUp = false;
   std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
   std::vector<FlightRow> flights; bool mfbConnected = false;
+  SunMoon sun; std::string sunWhere;                       // Sun and moon page, for the weather station
+  std::vector<OutlookRow> outlook; long outlookStart = 0; int tzOffsetMin = 0;   // Forecast outlook page; outlookStart is the top of the current hour
+  std::vector<PilotRow> pilot;                             // Pilot currency page
 };
 
 } // namespace hb

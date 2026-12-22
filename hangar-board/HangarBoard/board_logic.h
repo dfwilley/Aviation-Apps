@@ -42,14 +42,15 @@ inline std::string fmtDate(const std::string& iso) {           // "2027-09-30" -
 }
 
 // Sunrise / sunset in minutes after 00:00 UTC (NOAA approximation, ~1-2 min accuracy).
-inline bool sunTimesUTC(int y, int m, int d, double lat, double lon, double& rise, double& set) {
+// zenith 90.833 is sunrise and sunset; 96 is the start and end of civil twilight.
+inline bool sunTimesUTC(int y, int m, int d, double lat, double lon, double& rise, double& set, double zenith = 90.833) {
   const double kPi = 3.14159265358979, R = kPi / 180;
   long n = daysFromCivil(y, m, d) - daysFromCivil(y, 1, 1) + 1;
   bool leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
   double g = 2 * kPi / (leap ? 366 : 365) * (n - 1);
   double eqt = 229.18 * (0.000075 + 0.001868 * cos(g) - 0.032077 * sin(g) - 0.014615 * cos(2 * g) - 0.040849 * sin(2 * g));
   double decl = 0.006918 - 0.399912 * cos(g) + 0.070257 * sin(g) - 0.006758 * cos(2 * g) + 0.000907 * sin(2 * g) - 0.002697 * cos(3 * g) + 0.00148 * sin(3 * g);
-  double c = cos(90.833 * R) / (cos(lat * R) * cos(decl)) - tan(lat * R) * tan(decl);
+  double c = cos(zenith * R) / (cos(lat * R) * cos(decl)) - tan(lat * R) * tan(decl);
   if (c < -1 || c > 1) return false;
   double ha = acos(c) / R;
   rise = 720 - 4 * (lon + ha) - eqt;
@@ -157,6 +158,9 @@ struct Config {
   int buttonPin = -2;            // push button that steps through the extra pages: -2 the board's usual pin, -1 none
   int backPin = -2;              // second input for stepping backwards: -2 the board's usual pin (Pico W: GP14), -1 none
   int backMode = 1;              // 1: each closing of the back pin goes back one page (a spring-return (ON)-OFF-(ON) switch, or a second button). 0: a two-position switch on the back pin sets the direction the button steps (closed = backwards)
+  int pagesOff = 0;              // extra pages switched off on the settings page, one bit each (bit 1 Weather, 2 TFRs, 3 Recent flights, 4 Fuel, 5 To Do, 6 Sun and moon, 7 Forecast outlook, 8 Pilot currency)
+  std::string pageOrder;         // the order of the extra pages as page-number digits, e.g. "14235"; empty means the usual order
+  int logbook = 0;               // which logbook the owner said he keeps, for the settings page's help: 0 not said, 1 MyFlightbook, 2 ForeFlight, 3 another or paper
   int pageMin = 5;               // minutes an extra page stays up before the main screen comes back
 };
 
@@ -209,7 +213,7 @@ inline std::string configToJson(const Config& c) {
   d["refreshMin"] = c.refreshMin; d["daCaution"] = c.daCaution; d["staleMin"] = c.staleMin;
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
   d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
-  d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
+  d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["pagesOff"] = c.pagesOff; d["pageOrder"] = c.pageOrder; d["logbook"] = c.logbook; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : c.items) {
     JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["group"] = std::string(1, it.group); o["kind"] = std::string(1, it.kind);
@@ -242,6 +246,9 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (d["feedUrl"].is<const char*>()) { c.feedUrl = d["feedUrl"].as<std::string>(); if (c.feedUrl.size() > 600) c.feedUrl.clear(); }
   if (d["feedDate"].is<const char*>()) c.feedDate = d["feedDate"].as<std::string>();
   if (d["pageIds"].is<const char*>()) { c.pageIds = d["pageIds"].as<std::string>(); if (c.pageIds.size() > 60) c.pageIds.resize(60); }
+  if (!d["pagesOff"].isNull()) c.pagesOff = d["pagesOff"].as<int>() & 0x1FE;
+  if (d["pageOrder"].is<const char*>()) { c.pageOrder = d["pageOrder"].as<std::string>(); if (c.pageOrder.size() > 12) c.pageOrder.clear(); }
+  if (!d["logbook"].isNull()) c.logbook = std::max(0, std::min(3, d["logbook"].as<int>()));
   if (!d["powerPin"].isNull()) c.powerPin = std::max(-1, std::min(48, d["powerPin"].as<int>()));
   if (!d["buttonPin"].isNull()) c.buttonPin = std::max(-2, std::min(48, d["buttonPin"].as<int>()));
   if (!d["backPin"].isNull()) c.backPin = std::max(-2, std::min(48, d["backPin"].as<int>()));
@@ -423,6 +430,29 @@ inline std::string fuelDateText(const std::string& posted) {
 }
 struct FuelPrice { std::string id, name, fbo, posted; double self = 0, full = 0; };
 struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; std::vector<FuelPrice> fuel; std::string fuelDate; };
+// The "fuel" list and "fuelCheckedAt" day, laid out the same in the daily data file and in the public prices file.
+inline void readFuel(JsonDocument& d, std::vector<FuelPrice>& fuel, std::string& fuelDate) {
+  int y, m, dd;
+  for (JsonObject o : d["fuel"].as<JsonArray>()) {
+    if (fuel.size() >= 16) break;
+    FuelPrice f; f.id = o["id"] | std::string(""); if (f.id.empty() || f.id.size() > 5) continue;
+    for (auto& ch : f.id) ch = toupper((unsigned char)ch);
+    f.name = o["name"] | std::string(""); f.fbo = o["fbo"] | std::string(""); f.posted = o["posted"] | std::string("");
+    if (f.name.size() > 40) f.name.resize(40);
+    if (f.fbo.size() > 40) f.fbo.resize(40);
+    if (f.posted.size() > 10) f.posted.resize(10);
+    f.self = o["self"] | 0.0; f.full = o["full"] | 0.0;
+    fuel.push_back(f);
+  }
+  std::string fd = d["fuelCheckedAt"] | std::string(""); if (fd.size() >= 10 && parseDate(fd.substr(0, 10), y, m, dd)) fuelDate = fd.substr(0, 10);
+}
+// The public prices file (hangar-board/fuel/tucson.json on the project's web pages), for a board with no daily data file.
+inline bool parseFuelFile(const char* json, std::vector<FuelPrice>& fuel, std::string& fuelDate) {
+  JsonDocument d; if (deserializeJson(d, json)) return false;
+  if ((d["schema"] | 0) != 1 || !d["fuel"].is<JsonArray>()) return false;
+  fuel.clear(); fuelDate.clear(); readFuel(d, fuel, fuelDate);
+  return true;
+}
 inline bool parseFeed(const char* json, Feed& out) {
   JsonDocument d; if (deserializeJson(d, json)) return false;
   if ((d["schema"] | 0) != 1 || !d["items"].is<JsonArray>()) return false;
@@ -443,18 +473,7 @@ inline bool parseFeed(const char* json, Feed& out) {
     it.kind = hasD && hasH ? 'b' : hasH ? 'h' : 'd';
     out.items.push_back(it);
   }
-  for (JsonObject o : d["fuel"].as<JsonArray>()) {                 // optional; older files have none
-    if (out.fuel.size() >= 16) break;
-    FuelPrice f; f.id = o["id"] | std::string(""); if (f.id.empty() || f.id.size() > 5) continue;
-    for (auto& ch : f.id) ch = toupper((unsigned char)ch);
-    f.name = o["name"] | std::string(""); f.fbo = o["fbo"] | std::string(""); f.posted = o["posted"] | std::string("");
-    if (f.name.size() > 40) f.name.resize(40);
-    if (f.fbo.size() > 40) f.fbo.resize(40);
-    if (f.posted.size() > 10) f.posted.resize(10);
-    f.self = o["self"] | 0.0; f.full = o["full"] | 0.0;
-    out.fuel.push_back(f);
-  }
-  std::string fd = d["fuelCheckedAt"] | std::string(""); if (fd.size() >= 10 && parseDate(fd.substr(0, 10), y, m, dd)) out.fuelDate = fd.substr(0, 10);
+  readFuel(d, out.fuel, out.fuelDate);                             // optional; older files have none
   return true;
 }
 // Replace the database items on the board with the file's list. The owner's own items are kept, and the
@@ -480,6 +499,7 @@ struct BoardData {
   std::string tail, station, updated, footer;
   bool haveWx = false; std::string wxError;
   std::string fltCat, wind, vis, sky, temp, altim, da, sun, age, rawMetar;
+  double lat = 0, lon = 0; bool havePos = false;   // where the weather station is, for the Sun and moon page
   bool catAlert = false, windAlert = false, daAlert = false, ageAlert = false, visAlert = false, skyAlert = false;
   std::string rawTaf; TafAlert taf; bool haveTaf = false;
   std::vector<Line> aircraft, pilot; std::string tachLine; std::string note;
@@ -537,6 +557,7 @@ inline bool fillWeatherObj(BoardData& b, const Config& c, JsonObject m, long now
   unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365; int y = (int)(yoe + era * 400); unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
   unsigned mp = (5 * doy + 2) / 153; int dd = doy - (153 * mp + 2) / 5 + 1; int mm = mp < 10 ? mp + 3 : mp - 9; y += mm <= 2;
   double rise, set;
+  if (lat != 0 || lon != 0) { b.lat = lat; b.lon = lon; b.havePos = true; }
   if (sunTimesUTC(y, mm, dd, lat, lon, rise, set)) {
     int r = ((int)lround(rise) + tzOffsetMin + 1440) % 1440, s = ((int)lround(set) + tzOffsetMin + 1440) % 1440;
     snprintf(t, sizeof t, "Sunrise %02d%02d  Sunset %02d%02d", r / 60, r % 60, s / 60, s % 60); b.sun = t;
