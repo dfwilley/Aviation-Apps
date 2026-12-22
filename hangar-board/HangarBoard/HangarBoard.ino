@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.18.0";
+static const char* FW_VERSION = "1.19.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -170,7 +170,9 @@ void makeDisplay() {
 #else
   SPI.end();
   SPI.begin(cfg.sck, -1, cfg.mosi, cfg.cs);
-  bool shortReset = cfg.pinPreset == 1;            // Waveshare ESP32 driver board
+  // Waveshare's driver boards (the ESP32 one and the e-Paper Driver HAT) switch the display off on a long reset pulse,
+  // so they get a short one. A Waveshare display or a display power pin means one of those boards is in use.
+  bool shortReset = cfg.pinPreset == 1 || cfg.panel == 2 || cfg.panel == 3 || cfg.powerPin >= 0;
 #endif
   // Waveshare's e-Paper Driver HAT (rev 2.3) only powers the display while its PWR pin is held high.
   if (cfg.powerPin >= 0 && cfg.powerPin != cfg.cs && cfg.powerPin != cfg.dc && cfg.powerPin != cfg.rst && cfg.powerPin != cfg.busy && cfg.powerPin != cfg.sck && cfg.powerPin != cfg.mosi) {
