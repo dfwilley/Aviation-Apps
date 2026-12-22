@@ -53,13 +53,29 @@ inline int backPinFor(const Config& c, int board) {
 // "off" has one bit for each extra page the owner has switched off on the settings page (bit 1 Weather ... bit 5 To Do).
 // The main screen can't be switched off.
 inline bool pageOn(int p, int off) { return p == PAGE_MAIN || (p > 0 && p < PAGE_COUNT && !((off >> p) & 1)); }
-inline int stepPage(int cur, int steps, int off = 0) {
-  int dir = steps < 0 ? -1 : 1, p = ((cur % PAGE_COUNT) + PAGE_COUNT) % PAGE_COUNT;
-  for (int n = steps < 0 ? -steps : steps; n > 0; n--) { do { p = (p + dir + PAGE_COUNT) % PAGE_COUNT; } while (!pageOn(p, off)); }
-  return p;
+// "order" is the order the owner put the extra pages in on the settings page: the five page numbers as digits, "12345"
+// unless he moved one. Anything that isn't each of the five once is read as the usual order.
+inline std::string pageOrderOk(const std::string& order) {
+  bool seen[PAGE_COUNT] = {false}; bool ok = order.size() == PAGE_COUNT - 1;
+  for (char ch : order) { int p = ch - '0'; if (!ok || p < 1 || p >= PAGE_COUNT || seen[p]) { ok = false; break; } seen[p] = true; }
+  return ok ? order : std::string("12345");
 }
-inline int pagesOn(int off) { int n = 0; for (int p = 1; p < PAGE_COUNT; p++) if (pageOn(p, off)) n++; return n; }   // extra pages in use
-inline int pagePlace(int page, int off) { int n = 0; for (int p = 1; p <= page && p < PAGE_COUNT; p++) if (pageOn(p, off)) n++; return n; }   // "Page 2 of 3"
+// The pages the button steps through: the main screen, then each extra page that is on, in the owner's order.
+inline std::vector<int> pageSeq(int off = 0, const std::string& order = "") {
+  std::vector<int> seq{PAGE_MAIN};
+  for (char ch : pageOrderOk(order)) if (pageOn(ch - '0', off)) seq.push_back(ch - '0');
+  return seq;
+}
+inline int stepPage(int cur, int steps, int off = 0, const std::string& order = "") {
+  std::vector<int> seq = pageSeq(off, order); int n = (int)seq.size(), at = 0;
+  for (int i = 0; i < n; i++) if (seq[i] == cur) at = i;       // a page just switched off counts as the main screen
+  return seq[((at + steps) % n + n) % n];
+}
+inline int pagesOn(int off) { return (int)pageSeq(off).size() - 1; }                                  // extra pages in use
+inline int pagePlace(int page, int off, const std::string& order = "") {                             // "Page 2 of 3"
+  std::vector<int> seq = pageSeq(off, order); for (int i = 0; i < (int)seq.size(); i++) if (seq[i] == page) return i;
+  return 0;
+}
 
 /* ---------------- weather for several airports ---------------- */
 struct WxStation {

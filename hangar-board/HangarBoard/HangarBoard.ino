@@ -721,7 +721,7 @@ void goToPage(int page) {
   fillPage(pd, now, off);
   char t[48]; struct tm lt; localtime_r(&now, &lt); strftime(t, sizeof t, "%a %b %d %H%M %Z", &lt); pd.updated = timeOk ? t : "";
   time_t back = now + cfg.pageMin * 60; struct tm bt; localtime_r(&back, &bt); char bb[8]; strftime(bb, sizeof bb, "%H%M", &bt);
-  int next = stepPage(page, 1, cfg.pagesOff), prev = stepPage(page, -1, cfg.pagesOff), place = pagePlace(page, cfg.pagesOff), of = pagesOn(cfg.pagesOff);
+  int next = stepPage(page, 1, cfg.pagesOff, cfg.pageOrder), prev = stepPage(page, -1, cfg.pagesOff, cfg.pageOrder), place = pagePlace(page, cfg.pagesOff, cfg.pageOrder), of = pagesOn(cfg.pagesOff);
   char f[160];
   if (backPin >= 0) snprintf(f, sizeof f, "Page %d of %d. Forward: %s. Back: %s. Main screen at %s.", place, of, pageName(next), pageName(prev), timeOk ? bb : "--");
   else snprintf(f, sizeof f, "Page %d of %d. Press for %s. Main screen returns at %s.", place, of, next == PAGE_MAIN ? "the main screen" : pageName(next), timeOk ? bb : "--");
@@ -1059,7 +1059,7 @@ void loop() {
   if (wantFeed || (!cfg.feedUrl.empty() && millis() - lastFeed > FEED_EVERY_MS)) feedCheck();
   if (wantMfb || (mfb.refresh.length() && millis() - lastMfb > MFB_EVERY_MS)) mfbCheck();
   if (wantUpdate || millis() - lastUpdate > (unsigned long)cfg.refreshMin * 60000UL) doUpdate();
-  if (stepsWaiting()) { int n = takeSteps(); int to = stepPage(curPage, n, cfg.pagesOff); if (to != curPage) goToPage(to); }
+  if (stepsWaiting()) { int n = takeSteps(); int to = stepPage(curPage, n, cfg.pagesOff, cfg.pageOrder); if (to != curPage) goToPage(to); }
   else if (curPage != PAGE_MAIN && millis() - pageShownAt > (unsigned long)cfg.pageMin * 60000UL) goToPage(PAGE_MAIN);
   delay(5);
 }

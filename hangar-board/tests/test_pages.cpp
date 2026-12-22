@@ -34,6 +34,8 @@ int main() {
   check("a page that is switched off is stepped over", stepPage(PAGE_WX, 1, 1 << PAGE_NOTAM) == PAGE_FLIGHTS && stepPage(PAGE_FLIGHTS, -1, 1 << PAGE_NOTAM) == PAGE_WX && stepPage(PAGE_MAIN, -1, 1 << PAGE_TODO) == PAGE_FUEL && stepPage(PAGE_MAIN, 2, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == PAGE_FUEL);
   check("with every extra page off the button stays on the main screen", stepPage(PAGE_MAIN, 1, 0x3E) == PAGE_MAIN && stepPage(PAGE_MAIN, -3, 0x3E) == PAGE_MAIN && pagesOn(0x3E) == 0);
   check("the footer counts only the pages in use", pagesOn(0) == 5 && pagesOn(1 << PAGE_WX) == 4 && pagePlace(PAGE_FUEL, 0) == 4 && pagePlace(PAGE_FUEL, (1 << PAGE_WX) | (1 << PAGE_FLIGHTS)) == 2);
+  check("the owner's page order is followed", stepPage(PAGE_MAIN, 1, 0, "45123") == PAGE_FUEL && stepPage(PAGE_FUEL, 1, 0, "45123") == PAGE_TODO && stepPage(PAGE_MAIN, -1, 0, "45123") == PAGE_FLIGHTS && stepPage(PAGE_MAIN, 1, 1 << PAGE_FUEL, "45123") == PAGE_TODO && pagePlace(PAGE_WX, 0, "45123") == 3 && pagePlace(PAGE_WX, 1 << PAGE_FUEL, "45123") == 2);
+  check("a page order that isn't each page once is read as the usual order", pageOrderOk("11345") == "12345" && pageOrderOk("1234") == "12345" && pageOrderOk("12346") == "12345" && pageOrderOk("") == "12345" && pageOrderOk("54321") == "54321" && stepPage(PAGE_MAIN, 1, 0, "junk!") == PAGE_WX);
   check("stepping backwards goes round the start", stepPage(PAGE_MAIN, -1) == PAGE_TODO && stepPage(PAGE_WX, -1) == PAGE_MAIN && stepPage(PAGE_WX, -8) == PAGE_TODO);
   { Config c; c.pageIds = "KTUS KRYN"; c.buttonPin = 14; c.pageMin = 7; Config d; configFromJson(d, configToJson(c), BOARD_PICO_W);
     check("page settings survive saving and loading", d.pageIds == "KTUS KRYN" && d.buttonPin == 14 && d.pageMin == 7); }
