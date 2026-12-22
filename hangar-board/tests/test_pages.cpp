@@ -202,6 +202,18 @@ int main() {
     check("a TFR list with stray characters ahead of it is still read", parseTfrs(raw.substr(raw.find('[')), st, tf) && tf.size() == 1 && tf[0].id == "6/1234");
     check("an unreadable TFR answer says how it began", tfrOddAnswer("<html>\nSign in") == "unexpected answer, 14 characters starting <html>?Sign in" && tfrOddAnswer("") == "unexpected answer, 0 characters starting with nothing"); }
 
+  { struct StrSrc { std::string d; size_t i = 0; int next() { return i < d.size() ? (unsigned char)d[i++] : -1; } };
+    std::string list = "[{\"notam_id\":\"6/1234\",\"type\":\"VIP\",\"state\":\"AZ\",\"description\":\"Tucson\",\"creation_date\":\"12/20/2026\"},{\"notam_id\":\"6/5\",\"type\":\"HAZARDS\",\"state\":\"az\",\"description\":\"Fire\",\"creation_date\":\"12/21/2026\"}]";
+    std::vector<std::string> st = {"AZ"};
+    // the same list cut into pieces of 7, 40 and the rest, each with its length line, then the closing piece of length 0
+    char h[16]; std::string cut;
+    size_t at = 0; for (size_t n : {(size_t)7, (size_t)40, list.size() - 47}) { snprintf(h, sizeof h, "%zx", n); cut += std::string(h) + (at ? "\r\n" : ";x=1\r\n") + list.substr(at, n) + "\r\n"; at += n; }
+    cut += "0\r\n\r\n";
+    { StrSrc src{cut}; BodyReader<StrSrc> body(src, true); std::vector<TfrItem> tf; check("an answer sent in numbered pieces is read", parseTfrs(body, st, tf) && tf.size() == 2 && tf[1].id == "6/5"); }
+    { StrSrc src{list}; BodyReader<StrSrc> body(src, false); std::vector<TfrItem> tf; check("an answer sent in one piece is read the same way", parseTfrs(body, st, tf) && tf.size() == 2); }
+    { StrSrc src{cut.substr(0, 30)}; BodyReader<StrSrc> body(src, true); std::vector<TfrItem> tf; check("an answer that stops part way is refused", !parseTfrs(body, st, tf)); }
+    { StrSrc src{"zz\r\n[]"}; BodyReader<StrSrc> body(src, true); std::vector<TfrItem> tf; check("pieces with a bad length line are refused", !parseTfrs(body, st, tf)); } }
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
 }

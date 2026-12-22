@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.21.0";
+static const char* FW_VERSION = "1.22.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -501,8 +501,8 @@ void doUpdate() {
   strftime(t, sizeof t, "Updated %a %b %d, %Y %H%M %Z", &lt); data.updated = timeOk ? t : "Clock not set";
   lastUpdatedText = data.updated.substr(timeOk ? 8 : 0);
   time_t nx = now + cfg.refreshMin * 60; struct tm nt; localtime_r(&nx, &nt); char nb[8]; strftime(nb, sizeof nb, "%H%M", &nt);
-  if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb;
-  else data.footer = "No Wi-Fi. The board updates by itself when the network is back.";
+  if (WiFi.status() == WL_CONNECTED) data.footer = std::string("Settings: http://hangarboard.local  (") + WiFi.localIP().toString().c_str() + ")    Next update " + nb + "    Firmware " + FW_VERSION;
+  else data.footer = std::string("No Wi-Fi. The board updates by itself when the network is back.    Firmware ") + FW_VERSION;
   if (curPage == PAGE_MAIN) showBoard();                       // an extra page on the screen stays until its time is up
 }
 
@@ -543,16 +543,36 @@ int takeSteps() {
 }
 
 // Read a web answer straight into a parser, so a long list never has to sit in memory whole.
+// The next character of the answer, waiting up to 10 seconds for it while the connection is open.
+struct NetSrc {
+  HTTPClient& http; Stream& s;
+  int next() {
+    unsigned long t0 = millis();
+    for (;;) {
+      int c = s.read(); if (c >= 0) return c;
+      if (!http.connected() && s.available() <= 0) return -1;
+      if (millis() - t0 > 10000) return -1;
+      delay(1);
+    }
+  }
+};
+typedef BodyReader<NetSrc> NetBody;
 template <typename F>
 int fetchInto(const String& url, const String& postBody, F&& parse) {
+  static const char* wanted[] = {"Transfer-Encoding"};
   WiFiClientSecure client; client.setInsecure();               // public data; certificate not pinned (same as the weather)
   HTTPClient http; http.setTimeout(20000); http.setUserAgent("HangarBoard/1.8 (e-paper status board)");
-  http.useHTTP10(true);                                        // plain (not chunked) answer, so it can be read as it arrives
+  http.useHTTP10(true);                                        // asks for a plain (not chunked) answer; a server may send pieces anyway
   if (!http.begin(client, url)) return -1;
+  http.collectHeaders(wanted, 1);
   int code;
   if (postBody.length()) { http.addHeader("Content-Type", "application/x-www-form-urlencoded"); code = http.POST(postBody); }
   else code = http.GET();
-  if (code == 200 && !parse(http.getStream())) code = -2;      // -2: an answer, but not one the board could read
+  if (code == 200) {
+    String te = http.header("Transfer-Encoding"); te.toLowerCase();
+    NetSrc src{http, http.getStream()}; NetBody body(src, te.indexOf("chunked") >= 0);
+    if (!parse(body)) code = -2;                               // -2: an answer, but not one the board could read
+  }
   http.end();
   return code;
 }
@@ -655,9 +675,9 @@ void fillPage(PageData& pd, time_t now, int off) {
       // SIGMETs and G-AIRMETs over or near the same airports. 204 is the weather server's way of saying "none right now".
       if (pts.empty()) pd.hazError = "couldn't look up where the airports are";
       else {
-        code = fetchInto("https://aviationweather.gov/api/data/gairmet?format=json", "", [&](Stream& s) { return parseGairmets(s, pts, (long)now, off, pd.hazards); });
+        code = fetchInto("https://aviationweather.gov/api/data/gairmet?format=json", "", [&](NetBody& s) { return parseGairmets(s, pts, (long)now, off, pd.hazards); });
         if (code != 200 && code != 204) pd.hazError = errText(code).c_str();
-        code = fetchInto("https://aviationweather.gov/api/data/airsigmet?format=json", "", [&](Stream& s) { return parseSigmets(s, pts, (long)now, off, pd.hazards); });
+        code = fetchInto("https://aviationweather.gov/api/data/airsigmet?format=json", "", [&](NetBody& s) { return parseSigmets(s, pts, (long)now, off, pd.hazards); });
         if (code != 200 && code != 204) pd.hazError = errText(code).c_str();
       }
     }

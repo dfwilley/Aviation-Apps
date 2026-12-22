@@ -221,6 +221,40 @@ inline std::vector<std::string> airportStates(const std::string& json) {
   }
   return out;
 }
+// Hands a web answer to the JSON reader one character at a time, as it arrives. Two things it takes care of, both of
+// which made a real ESP32 say "unexpected answer" (December 22, 2026): a server may send the answer in numbered pieces
+// ("chunked": a line with the piece's length in hexadecimal, the piece, and so on until a piece of length 0), and the
+// next character may simply not have arrived yet. Src::next() gives the next raw character, waiting as long as it
+// thinks fit, or -1 when there will be no more.
+template <typename Src>
+struct BodyReader {
+  Src& src; bool chunked; long left = 0; bool done = false;
+  BodyReader(Src& s, bool isChunked) : src(s), chunked(isChunked) {}
+  int read() {
+    if (done) return -1;
+    if (!chunked) { int c = src.next(); if (c < 0) done = true; return c; }
+    if (left == 0) {                                   // at a length line; the line break that ends the last piece comes first
+      long n = 0; bool any = false, inExt = false; int c;
+      for (;;) {
+        c = src.next();
+        if (c < 0) { done = true; return -1; }
+        if (c == '\r') continue;
+        if (c == '\n') { if (any) break; else continue; }
+        if (inExt) continue;
+        int v = (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 : (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+        if (v < 0) { if (c == ';' && any) { inExt = true; continue; } done = true; return -1; }
+        n = n * 16 + v; any = true;
+        if (n > 0x7FFFFFF) { done = true; return -1; }
+      }
+      if (n == 0) { done = true; return -1; }
+      left = n;
+    }
+    int c = src.next(); if (c < 0) { done = true; return -1; }
+    left--; return c;
+  }
+  size_t readBytes(char* buf, size_t n) { size_t i = 0; for (; i < n; i++) { int c = read(); if (c < 0) break; buf[i] = (char)c; } return i; }
+};
+
 // tfr.faa.gov's list of every TFR in the country; keep the ones in the given states.
 template <typename In>
 inline bool parseTfrs(In&& in, const std::vector<std::string>& states, std::vector<TfrItem>& out) {
