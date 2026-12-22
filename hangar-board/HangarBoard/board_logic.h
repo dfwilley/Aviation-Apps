@@ -142,6 +142,8 @@ struct DueItem {
   std::string text;                        // fixed wording for a line with no date, such as "Not current" (always flagged)
   bool expires = false;                    // pilot currency: once the date has passed, say "Not current"
 };
+// A line on the board's own To Do list, typed on the settings page.
+struct TodoNote { std::string text, due; bool done = false; };   // due = a date ("2027-03-01") or empty
 struct Config {
   std::string tail = "N721NE", station = "KTUS", tz = "MST7";
   int panel = 0;                 // 0 GDEY075Z08 (red), 1 GDEY075T7, 2 Waveshare 7.5 V2, 3 Waveshare 7.5 (B) V2 (red)
@@ -151,6 +153,7 @@ struct Config {
   int refreshMin = 15, daCaution = 5000, staleMin = 90;
   double tach = 0; std::string tachDate;
   std::vector<DueItem> items; std::string note;
+  std::vector<TodoNote> todo;    // the board's own To Do list (up to 30 lines), shown on the To Do page with or without a connected list
   std::string feedUrl;           // private Dropbox link to "Hangar Board Data.json", written daily from the maintenance database
   std::string feedDate;          // the day that file was made, as last read
   std::string pageIds;           // airports for the extra pages (weather, NOTAMs, TFRs, fuel), e.g. "KTUS KRYN KAVQ"
@@ -214,6 +217,8 @@ inline std::string configToJson(const Config& c) {
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
   d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
   d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["pagesOff"] = c.pagesOff; d["pageOrder"] = c.pageOrder; d["logbook"] = c.logbook; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
+  JsonArray td = d["todo"].to<JsonArray>();
+  for (auto& n : c.todo) { JsonObject o = td.add<JsonObject>(); o["text"] = n.text; if (!n.due.empty()) o["due"] = n.due; if (n.done) o["done"] = true; }
   JsonArray a = d["items"].to<JsonArray>();
   for (auto& it : c.items) {
     JsonObject o = a.add<JsonObject>(); o["name"] = it.name; o["group"] = std::string(1, it.group); o["kind"] = std::string(1, it.kind);
@@ -254,6 +259,19 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (!d["backPin"].isNull()) c.backPin = std::max(-2, std::min(48, d["backPin"].as<int>()));
   if (!d["backMode"].isNull()) c.backMode = d["backMode"].as<int>() == 0 ? 0 : 1;
   if (!d["pageMin"].isNull()) c.pageMin = std::max(1, std::min(30, d["pageMin"].as<int>()));
+  if (d["todo"].is<JsonArray>()) {
+    c.todo.clear();
+    for (JsonObject o : d["todo"].as<JsonArray>()) {
+      if (c.todo.size() >= 30) break;
+      TodoNote n; n.text = o["text"] | std::string(""); if (n.text.empty()) continue;
+      if (n.text.size() > 110) n.text.resize(110);
+      n.due = o["due"] | std::string(""); int y, m, dd; if (!parseDate(n.due, y, m, dd)) n.due.clear();
+      n.done = o["done"] | false; c.todo.push_back(n);
+    }
+  }
+  // The Note box was taken off the settings page in 1.24 (the owner asked). A note saved before that becomes a line
+  // on the To Do list, so it isn't lost and can still be removed.
+  if (!c.note.empty()) { if (c.todo.size() < 30) { TodoNote n; n.text = c.note.substr(0, 110); for (auto& ch : n.text) if (ch == '\n' || ch == '\r') ch = ' '; c.todo.push_back(n); } c.note.clear(); }
   if (d["items"].is<JsonArray>()) {
     c.items.clear();
     for (JsonObject o : d["items"].as<JsonArray>()) {
