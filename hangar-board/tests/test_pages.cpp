@@ -193,6 +193,10 @@ int main() {
     check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", maint, 13.3, today, t2, s3, o3) && !parseTodo("{\"schema\":1}", maint, 13.3, today, t2, s3, o3)); }
   check("the button order: weather, TFRs, flights, fuel, To Do", PAGE_COUNT == 6 && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
+  { Config pc; check("no display power pin unless one is chosen", pc.powerPin == -1 && configToJson(pc).find("\"powerPin\":-1") != std::string::npos);
+    configFromJson(pc, "{\"powerPin\":27}"); Config back; configFromJson(back, configToJson(pc));
+    check("a chosen display power pin is kept", pc.powerPin == 27 && back.powerPin == 27); }
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
 }

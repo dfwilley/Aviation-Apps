@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.17.0";
+static const char* FW_VERSION = "1.18.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -172,6 +172,10 @@ void makeDisplay() {
   SPI.begin(cfg.sck, -1, cfg.mosi, cfg.cs);
   bool shortReset = cfg.pinPreset == 1;            // Waveshare ESP32 driver board
 #endif
+  // Waveshare's e-Paper Driver HAT (rev 2.3) only powers the display while its PWR pin is held high.
+  if (cfg.powerPin >= 0 && cfg.powerPin != cfg.cs && cfg.powerPin != cfg.dc && cfg.powerPin != cfg.rst && cfg.powerPin != cfg.busy && cfg.powerPin != cfg.sck && cfg.powerPin != cfg.mosi) {
+    pinMode(cfg.powerPin, OUTPUT); digitalWrite(cfg.powerPin, HIGH); delay(20);
+  }
   switch (cfg.panel) {
     case 0: { auto* d = new PanelRedGoodDisplay(GxEPD2_750c_GDEY075Z08(cfg.cs, cfg.dc, cfg.rst, cfg.busy)); HB_USE_BUS(d); epd = d; epdRed = true; break; }
     case 1: { auto* d = new PanelBwGoodDisplay(GxEPD2_750_GDEY075T7(cfg.cs, cfg.dc, cfg.rst, cfg.busy)); HB_USE_BUS(d); epd = d; epdRed = false; break; }
@@ -699,12 +703,12 @@ void setupServer() {
     sendJson(s);
   });
   server.on("/api/config", HTTP_POST, []() {
-    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin, oldBack = cfg.backPin, oldBackMode = cfg.backMode;
+    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin, oldBack = cfg.backPin, oldBackMode = cfg.backMode, oldPower = cfg.powerPin;
     std::string oldTz = cfg.tz;
     if (!configFromJson(cfg, std::string(server.arg("plain").c_str()), HB_BOARD)) { sendJson("{\"ok\":false}", 400); return; }
     saveConfig();
     int np[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi};
-    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin || oldBack != cfg.backPin || oldBackMode != cfg.backMode;
+    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin || oldBack != cfg.backPin || oldBackMode != cfg.backMode || oldPower != cfg.powerPin;
     if (oldTz != cfg.tz) { setenv("TZ", cfg.tz.c_str(), 1); tzset(); }
     sendJson(restart ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true,\"restart\":false}");
     if (restart) wantRestart = true; else wantUpdate = true;

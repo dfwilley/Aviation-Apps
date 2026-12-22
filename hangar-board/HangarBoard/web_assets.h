@@ -105,6 +105,8 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <option value="1">Waveshare ESP32 e-Paper Driver Board</option>
 <option value="2">Custom pins</option></select>
 <div id="pins" class="g3" style="margin-top:6px"></div>
+<label for="powerPin">Display power pin</label><select id="powerPin"></select>
+<p class="muted">Only for a driver board with a PWR pin, such as Waveshare's e-Paper Driver HAT: the board holds this pin on so the display gets power. Leave it at None if PWR is wired to 3V3 or the board has no PWR pin. The display's VCC wire still goes to 3V3.</p>
 <p class="muted" id="pinHelp" style="display:none">On the Pico W, use GP numbers. The SCK and MOSI pins must be a matching pair: SCK on 2, 6, 18 or 22 with MOSI on 3, 7, 19 or 23, or SCK on 10, 14 or 26 with MOSI on 11, 15 or 27. Pins that can't work are replaced by the Waveshare module's pins.</p>
 <p class="muted">Changing the display or wiring restarts the board.</p></div>
 
@@ -142,7 +144,7 @@ function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('
 function status(){fetch('/api/status').then(r=>r.json()).then(s=>{$('pageNow').textContent='On the screen now: '+(s.page||'Main')+' page'+(s.buttonPin<0?' · no button pin in use':'')+(s.backPin>=0&&cfg.backMode===0?' · switch set to step '+(s.backNow?'backwards':'forwards'):'')+' · firmware '+(s.version||'');msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
 function fillPages(){var b=$('buttonPin'),pico=cfg.board=='pico',o='<option value="-2">Usual ('+(pico?'GP15':'GPIO 0, the BOOT button')+')</option><option value="-1">No button</option>',k=$('backPin'),ko='<option value="-2">Usual ('+(pico?'GP14':'none')+')</option><option value="-1">None</option>',pins='';
  for(var i=0;i<=(pico?28:39);i++){if(pico&&i>=23&&i<=25)continue;pins+='<option value="'+i+'">'+(pico?'GP':'GPIO ')+i+'</option>'}
- b.innerHTML=o+pins;b.value=cfg.buttonPin==null?-2:cfg.buttonPin;k.innerHTML=ko+pins;k.value=cfg.backPin==null?-2:cfg.backPin;$('backMode').value=cfg.backMode==0?0:1;$('pageIds').value=cfg.pageIds||'';$('pageMin').value=cfg.pageMin||5}
+ b.innerHTML=o+pins;b.value=cfg.buttonPin==null?-2:cfg.buttonPin;k.innerHTML=ko+pins;k.value=cfg.backPin==null?-2:cfg.backPin;$('backMode').value=cfg.backMode==0?0:1;var pw=$('powerPin');pw.innerHTML='<option value="-1">None</option>'+pins;pw.value=cfg.powerPin==null?-1:cfg.powerPin;$('pageIds').value=cfg.pageIds||'';$('pageMin').value=cfg.pageMin||5}
 function nextPage(d){post('/api/page'+(d?'?dir='+d:'')).then(()=>{$('pageNow').textContent=(d?'Previous':'Next')+' page coming up. A three-color screen takes about 20 seconds to redraw.';setTimeout(status,25000)})}
 function fill(){fillPages();['tail','station','refreshMin','daCaution','staleMin','tach','tachDate','note'].forEach(k=>{$(k).value=cfg[k]==null?'':cfg[k]});
  if(cfg.board=='pico'){var o=$('pinPreset').options;o[0].text='Waveshare Pico e-Paper module (Pico plugged into the back)';o[1].text='Adapter board (such as DESPI-C02) wired to the same pins'}
@@ -179,7 +181,7 @@ function doneItem(i){var it=cfg.items[i],hobbs=parseFloat($('tach').value)||0,n=
  Object.assign(it,n);if(it.src=='db')it.src='';renderItems();msg('Next due set for '+it.name+'. Tap Save to keep it.','ok')}
 function addItem(g){cfg.items=cfg.items||[];cfg.items.push({name:'',group:g,kind:'d',dueDate:'',warnDays:30});renderItems()}
 function delItem(i){cfg.items.splice(i,1);renderItems()}
-function gather(){cfg.feedUrl=$('feedUrl').value.trim();cfg.pageIds=$('pageIds').value.trim().toUpperCase();cfg.buttonPin=parseInt($('buttonPin').value);cfg.backPin=parseInt($('backPin').value);cfg.backMode=parseInt($('backMode').value)?1:0;cfg.pageMin=parseInt($('pageMin').value)||5;['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
+function gather(){cfg.feedUrl=$('feedUrl').value.trim();cfg.pageIds=$('pageIds').value.trim().toUpperCase();cfg.buttonPin=parseInt($('buttonPin').value);cfg.powerPin=parseInt($('powerPin').value);cfg.backPin=parseInt($('backPin').value);cfg.backMode=parseInt($('backMode').value)?1:0;cfg.pageMin=parseInt($('pageMin').value)||5;['tail','station','tz','tachDate','note'].forEach(k=>cfg[k]=$(k).value);
  ['refreshMin','daCaution','staleMin'].forEach(k=>cfg[k]=parseInt($(k).value)||cfg[k]);cfg.tach=parseFloat($('tach').value)||0;
  cfg.panel=+$('panel').value;cfg.pinPreset=+$('pinPreset').value;cfg.pins=cfg.pins||{};
  if(cfg.pinPreset==2)PINS.forEach(k=>cfg.pins[k]=parseInt($('pin_'+k).value));
