@@ -64,10 +64,10 @@ jobs:
         run: arduino-cli compile --fqbn rp2040:rp2040:rpipicow:flash=2097152_1048576 --output-dir out/picow hangar-board/HangarBoard
 
       - name: Compile for ESP32
-        run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app --output-dir out/esp32 hangar-board/HangarBoard
+        run: arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir out/esp32 hangar-board/HangarBoard
 
       - name: Compile for ESP32-S3
-        run: arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app --output-dir out/esp32s3 hangar-board/HangarBoard
+        run: arduino-cli compile --fqbn esp32:esp32:esp32s3:PartitionScheme=min_spiffs --output-dir out/esp32s3 hangar-board/HangarBoard
 
       - name: Keep the compiled firmware with this run
         uses: actions/upload-artifact@v4
@@ -93,19 +93,24 @@ jobs:
           assert len(data) > 1000000, len(data)
           open(sys.argv[2], 'wb').write(data)
           PY
+          # The program alone, for a board to download over Wi-Fi into its second program slot
+          cp "out/$kind/HangarBoard.ino.bin" "hangar-board/firmware/hangarboard-$kind-app.bin"
           done
           # The same firmware, gzipped, for the board to download over Wi-Fi, with a note of its version and size
           gzip -9 -n -c out/picow/HangarBoard.ino.bin > hangar-board/firmware/hangarboard-picow.bin.gz
           VERSION=$(sed -n 's/^static const char\* FW_VERSION = "\(.*\)";.*/\1/p' hangar-board/HangarBoard/HangarBoard.ino)
           test -n "$VERSION"
           printf '{"version":"%s","size":%s}\n' "$VERSION" "$(stat -c %s hangar-board/firmware/hangarboard-picow.bin.gz)" > hangar-board/firmware/picow-version.json
+          for kind in esp32 esp32s3; do
+            printf '{"version":"%s","size":%s}\n' "$VERSION" "$(stat -c %s hangar-board/firmware/hangarboard-$kind-app.bin)" > hangar-board/firmware/$kind-version.json
+          done
           # The installer page shows this version number
           sed -i 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' hangar-board/manifest.json
           grep -q "\"version\": \"$VERSION\"" hangar-board/manifest.json
           ls -l out/picow hangar-board/firmware
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add hangar-board/firmware/hangarboard-picow.uf2 hangar-board/firmware/hangarboard-picow.bin.gz hangar-board/firmware/picow-version.json hangar-board/firmware/hangarboard-esp32.bin hangar-board/firmware/hangarboard-esp32s3.bin hangar-board/manifest.json
+          git add hangar-board/firmware/hangarboard-picow.uf2 hangar-board/firmware/hangarboard-picow.bin.gz hangar-board/firmware/picow-version.json hangar-board/firmware/hangarboard-esp32.bin hangar-board/firmware/hangarboard-esp32s3.bin hangar-board/manifest.json hangar-board/firmware/hangarboard-esp32-app.bin hangar-board/firmware/hangarboard-esp32s3-app.bin hangar-board/firmware/esp32-version.json hangar-board/firmware/esp32s3-version.json
           git diff --cached --quiet || git commit -m "Hangar Board: firmware files built from ${GITHUB_SHA::7}"
           # Another commit may have landed on the branch while this was compiling
           git pull --rebase origin "${GITHUB_REF_NAME}"

@@ -33,6 +33,7 @@
 #include <ESPmDNS.h>
 #include <Preferences.h>
 #include <esp_random.h>
+#include <Update.h>
 #endif
 #include <GxEPD2_BW.h>
 #include <GxEPD2_3C.h>
@@ -54,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.16.0";
+static const char* FW_VERSION = "1.17.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -544,18 +545,29 @@ int fetchInto(const String& url, const String& postBody, F&& parse) {
 }
 String errText(int code) { return code == -2 ? String("unexpected answer") : code < 0 ? String("no connection") : String("error ") + code; }
 
-/* ---------- new versions over Wi-Fi (Pico W) ---------- */
-// The build on GitHub leaves the newest Pico W firmware, gzipped, and a small note of its version and size on the
-// project's web pages. The board downloads the file into its storage; the Pico's start-up code installs it at the
-// next restart. If anything goes wrong the old version keeps running, and loading a .uf2 by USB always still works.
+/* ---------- new versions over Wi-Fi ---------- */
+// The build on GitHub leaves the newest firmware for each kind of board, and a small note of its version and size, on
+// the project's web pages. Pico W: the board downloads the gzipped file into its storage and the Pico's start-up code
+// installs it at the next restart. ESP32 (since 1.17): the file goes into the chip's second program slot, and the chip
+// starts from that slot next time; this needs the two-slot storage layout the installer page has loaded since 1.17.
+// If anything goes wrong the old version keeps running, and loading by USB always still works.
 bool wantOtaCheck = false, wantOta = false; String otaNote; std::string otaLatest; long otaSize = 0;
-#if HB_PICO
 static const char* OTA_BASE = "https://dfwilley.github.io/Aviation-Apps/hangar-board/firmware/";
+#if HB_PICO
+static const char* OTA_NOTE = "picow-version.json";
+static const char* OTA_FILE = "hangarboard-picow.bin.gz";
+#elif CONFIG_IDF_TARGET_ESP32S3
+static const char* OTA_NOTE = "esp32s3-version.json";
+static const char* OTA_FILE = "hangarboard-esp32s3-app.bin";
+#else
+static const char* OTA_NOTE = "esp32-version.json";
+static const char* OTA_FILE = "hangarboard-esp32-app.bin";
+#endif
 bool otaCheck() {
   wantOtaCheck = false; otaLatest.clear(); otaSize = 0;
   if (WiFi.status() != WL_CONNECTED) { otaNote = "No Wi-Fi connection."; return false; }
   std::string body; int code = 0;
-  if (!httpGet(String(OTA_BASE) + "picow-version.json", body, code)) { otaNote = String("Couldn't check for a new version (") + errText(code) + ")."; return false; }
+  if (!httpGet(String(OTA_BASE) + OTA_NOTE, body, code)) { otaNote = String("Couldn't check for a new version (") + errText(code) + ")."; return false; }
   JsonDocument d;
   if (deserializeJson(d, body) || !d["version"].is<const char*>() || (d["size"] | 0L) < 100000L) { otaNote = "Couldn't check for a new version (unexpected answer)."; return false; }
   otaLatest = d["version"].as<std::string>(); otaSize = d["size"] | 0L;
@@ -569,11 +581,19 @@ void otaRun() {
   WiFiClientSecure client; client.setInsecure();               // certificate not pinned, the same as the board's other downloads
   HTTPClient http; http.setTimeout(20000); http.setUserAgent("HangarBoard/1.12 (e-paper status board)");
   http.useHTTP10(true);
-  if (!http.begin(client, String(OTA_BASE) + "hangarboard-picow.bin.gz")) { otaNote = "Download failed (no connection)."; return; }
+  if (!http.begin(client, String(OTA_BASE) + OTA_FILE)) { otaNote = "Download failed (no connection)."; return; }
   int code = http.GET(); long len = http.getSize();
   if (code != 200) { http.end(); otaNote = String("Download failed (") + errText(code) + ")."; return; }
   if (len != otaSize) { http.end(); otaNote = "Download failed (the file isn't the size it should be). Try again in a few minutes."; return; }
-  if (!Update.begin((size_t)len)) { http.end(); otaNote = String("Not enough room to hold the new version (code ") + (int)Update.getError() + ")."; return; }
+  if (!Update.begin((size_t)len)) {
+    http.end();
+#if HB_PICO
+    otaNote = String("Not enough room to hold the new version (code ") + (int)Update.getError() + ").";
+#else
+    otaNote = String("This board's storage has no second slot for a new version (code ") + (int)Update.getError() + "). Load it once more by USB from the installer page; after that, updates work over Wi-Fi.";
+#endif
+    return;
+  }
   Stream& in = http.getStream(); static uint8_t buf[1024]; long got = 0; unsigned long quiet = millis(); bool bad = false;
   while (got < len && millis() - quiet < 20000) {
     int n = in.available();
@@ -589,10 +609,6 @@ void otaRun() {
   otaNote = String("Version ") + ver + " is downloaded. The board is restarting to install it; that takes about a minute.";
   wantRestart = true;
 }
-#else
-bool otaCheck() { wantOtaCheck = false; otaNote = "Updating over Wi-Fi is for the Pico W only."; return false; }
-void otaRun() { wantOta = false; otaCheck(); }
-#endif
 
 void fillPage(PageData& pd, time_t now, int off) {
   pd.ids = pageAirports(cfg);
@@ -714,7 +730,7 @@ void setupServer() {
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/update", HTTP_GET, []() {                    // new versions over Wi-Fi
-    JsonDocument d; d["can"] = (bool)HB_PICO; d["current"] = FW_VERSION; d["latest"] = otaLatest; d["note"] = otaNote; d["busy"] = wantOtaCheck || wantOta;
+    JsonDocument d; d["can"] = true; d["current"] = FW_VERSION; d["latest"] = otaLatest; d["note"] = otaNote; d["busy"] = wantOtaCheck || wantOta;
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/update/check", HTTP_POST, []() { otaNote = "Checking..."; wantOtaCheck = true; sendJson("{\"ok\":true}"); });

@@ -117,7 +117,7 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <div class="card"><p class="muted" id="otaNow">—</p>
 <div class="row"><button onclick="otaCheck()">Check for a new version</button><button id="otaGo" onclick="otaStart()" style="display:none">Install</button></div>
 <p class="muted" id="otaMsg"></p>
-<p class="muted">The board downloads the new version over Wi-Fi and restarts. Your settings are kept. If an update ever fails, the board keeps its old version, and loading a file by USB still works.</p></div></div>
+<p class="muted">The board downloads the new version over Wi-Fi and restarts. Your settings are kept. If an update ever fails, the board keeps its old version, and loading by USB still works.</p></div></div>
 
 <h2>Wi-Fi</h2>
 <div class="card"><div id="wifiMany" style="display:none"><p class="muted">The board remembers up to five networks and joins whichever one is in range. Passwords stay on the board.</p>
