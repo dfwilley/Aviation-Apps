@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.19.0";
+static const char* FW_VERSION = "1.20.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -71,6 +71,7 @@ WiFiManager wm;
 GxEPD2_GFX* epd = nullptr;
 bool epdRed = false;
 unsigned long lastUpdate = 0;
+unsigned long drawT0 = 0; long lastDrawMs = -1;   // how long the last screen draw took: tells whether the display answered
 bool wantUpdate = true, wantRestart = false, timeOk = false;
 bool missedUpdate = false, missedFeed = false, missedMfb = false;   // skipped for lack of Wi-Fi; done as soon as it returns
 std::string lastMetarRaw, lastTafRaw, lastUpdatedText;
@@ -190,21 +191,26 @@ void makeDisplay() {
 
 void showBoard() {
   epd->setFullWindow();
+  drawT0 = millis();
   epd->firstPage();
   do { drawBoard(*epd, data, epdRed); } while (epd->nextPage());
+  lastDrawMs = (long)(millis() - drawT0);
   epd->hibernate();
 }
 
 void showPageData(const PageData& pd) {
   epd->setFullWindow();
+  drawT0 = millis();
   epd->firstPage();
   do { drawPage(*epd, pd, epdRed); } while (epd->nextPage());
+  lastDrawMs = (long)(millis() - drawT0);
   epd->hibernate();
 }
 
 // Simple full-screen message (setup instructions, errors)
 void showMessage(const char* title, const std::vector<std::string>& lines) {
   epd->setFullWindow();
+  drawT0 = millis();
   epd->firstPage();
   do {
     Painter p(*epd, epdRed);
@@ -215,6 +221,7 @@ void showMessage(const char* title, const std::vector<std::string>& lines) {
     int y = 160;
     for (auto& l : lines) { for (auto& w : p.wrap(&FreeSans12pt7b, l, 740)) { p.text(&FreeSans12pt7b, 30, y, w, C_BLACK); y += 34; } y += 8; }
   } while (epd->nextPage());
+  lastDrawMs = (long)(millis() - drawT0);
   epd->hibernate();
 }
 
@@ -732,6 +739,7 @@ void setupServer() {
     JsonDocument d; d["updated"] = lastUpdatedText; d["wxError"] = data.wxError; d["metar"] = lastMetarRaw; d["taf"] = lastTafRaw;
     d["ip"] = WiFi.localIP().toString().c_str(); d["version"] = FW_VERSION; d["board"] = HB_BOARD_NAME;
     d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin;
+    d["drawMs"] = lastDrawMs; d["busyPin"] = cfg.busy; d["busyNow"] = (int)digitalRead(cfg.busy);
     d["backNow"] = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
     std::string s; serializeJson(d, s); sendJson(s);
   });
