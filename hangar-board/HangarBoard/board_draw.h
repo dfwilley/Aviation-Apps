@@ -159,9 +159,22 @@ inline void drawBoard(Adafruit_GFX& gfx, const BoardData& b, bool hasRed) {
   p.text(&FreeSansBold12pt7b, R0, y + 2, "Pilot", C_BLACK); y += 24;
   if (b.pilot.empty()) { p.text(&FreeSans9pt7b, R0, y, "Nothing set up yet", C_BLACK); y += 23; }
   for (auto& it : b.pilot) { if (y > bottom) break; row(it, true); }
-  if (!b.note.empty() && y + 44 <= bottom) {
-    y += 6; p.text(&FreeSansBold12pt7b, R0, y + 2, "Note", C_BLACK); y += 24;
-    for (auto& ln : p.wrap(&FreeSans9pt7b, b.note, R1 - R0)) { if (y > bottom) break; p.text(&FreeSans9pt7b, R0, y, ln, C_BLACK); y += 19; }
+  // The board's own To Do list takes whatever room is left under Pilot: one line each, as many as fit.
+  if (!b.todo.empty() && y + 44 <= bottom) {
+    y += 6; p.text(&FreeSansBold12pt7b, R0, y + 2, "To Do", C_BLACK); y += 24;
+    size_t shown = 0;
+    for (auto& it : b.todo) {
+      bool last = shown + 1 == b.todo.size();
+      if (y + (last ? 0 : 19) > bottom) break;                 // keep a line for "+ N more"
+      uint16_t col = it.alert ? p.alertColor() : C_BLACK; const GFXfont* f = it.alert ? &FreeSansBold9pt7b : &FreeSans9pt7b;
+      g.drawRect(R0, y - 11, 11, 11, C_BLACK);
+      int room = R1 - (R0 + 18) - (it.value.empty() ? 0 : p.width(&FreeSansBold9pt7b, it.value) + 12);
+      std::string t = it.label; while (t.size() > 4 && p.width(f, t) > room) t = t.substr(0, t.size() - 4) + "...";
+      p.text(f, R0 + 18, y, t, col);
+      if (!it.value.empty()) p.textRight(&FreeSansBold9pt7b, R1, y, it.value, col);
+      y += 19; shown++;
+    }
+    if (shown < b.todo.size()) { char more[40]; snprintf(more, sizeof more, "+ %d more on the To Do page", (int)(b.todo.size() - shown)); p.text(&FreeSans9pt7b, R0, y, more, C_BLACK); y += 19; }
   }
   // footer
   g.drawFastHLine(0, H - 24, W, C_BLACK);

@@ -521,6 +521,7 @@ struct BoardData {
   bool catAlert = false, windAlert = false, daAlert = false, ageAlert = false, visAlert = false, skyAlert = false;
   std::string rawTaf; TafAlert taf; bool haveTaf = false;
   std::vector<Line> aircraft, pilot; std::string tachLine; std::string note;
+  std::vector<Line> todo;        // open lines from the board's own To Do list, for the main screen: dated ones first, soonest first
   std::string listNote;          // warning shown when the daily maintenance file has stopped arriving
 };
 
@@ -627,6 +628,15 @@ inline void fillItems(BoardData& b, const Config& c, long todayDays) {
   std::sort(b.aircraft.begin(), b.aircraft.end(), byDue); std::sort(b.pilot.begin(), b.pilot.end(), byDue);
   if (c.tach > 0) { snprintf(t, sizeof t, "Hobbs %.1f", c.tach); b.tachLine = t; if (!c.tachDate.empty()) b.tachLine += " (as of " + fmtDate(c.tachDate) + ")"; }
   b.note = c.note;
+  b.todo.clear();
+  for (auto& n : c.todo) {
+    if (n.done || n.text.empty()) continue;
+    Line l; l.label = n.text; l.sortKey = 1L << 30; int y, m, d;
+    for (auto& ch : l.label) if (ch == '\n' || ch == '\r' || ch == '\t' || (unsigned char)ch > 126) ch = ' ';
+    if (parseDate(n.due, y, m, d)) { long left = daysFromCivil(y, m, d) - todayDays; std::string f = fmtDate(n.due); l.value = f.substr(0, f.find(',')); l.alert = left < 0; l.sortKey = left; }
+    b.todo.push_back(l);
+  }
+  std::stable_sort(b.todo.begin(), b.todo.end(), byDue);
   // The daily file is rewritten every day, so a week-old one means the task or the link has stopped working.
   b.listNote.clear(); int fy, fm, fd;
   if (!c.feedUrl.empty() && parseDate(c.feedDate, fy, fm, fd) && todayDays - daysFromCivil(fy, fm, fd) > 7) b.listNote = "List is from " + fmtDate(c.feedDate);
