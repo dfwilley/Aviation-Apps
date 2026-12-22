@@ -2,7 +2,7 @@ name: Hangar Board firmware
 
 # Compiles the Hangar Board firmware for each supported board, so a change that
 # breaks one of them is caught before anyone loads it. On a work branch it also saves
-# the fresh Raspberry Pi Pico W firmware file back into hangar-board/firmware/.
+# the fresh firmware files (Pico W and both ESP32 kinds) back into hangar-board/firmware/.
 on:
   push:
     paths:
@@ -75,20 +75,26 @@ jobs:
             out/esp32/*.merged.bin
             out/esp32s3/*.merged.bin
 
-      - name: Save the Pico W firmware file on the work branch
+      - name: Save the firmware files on the work branch
         if: github.ref != 'refs/heads/main'
         run: |
           cp out/picow/HangarBoard.ino.uf2 hangar-board/firmware/hangarboard-picow.uf2
+          # The ESP32 files the web installer page loads (one whole-chip file for each kind of ESP32)
+          cp out/esp32/HangarBoard.ino.merged.bin hangar-board/firmware/hangarboard-esp32.bin
+          cp out/esp32s3/HangarBoard.ino.merged.bin hangar-board/firmware/hangarboard-esp32s3.bin
           # The same firmware, gzipped, for the board to download over Wi-Fi, with a note of its version and size
           gzip -9 -n -c out/picow/HangarBoard.ino.bin > hangar-board/firmware/hangarboard-picow.bin.gz
           VERSION=$(sed -n 's/^static const char\* FW_VERSION = "\(.*\)";.*/\1/p' hangar-board/HangarBoard/HangarBoard.ino)
           test -n "$VERSION"
           printf '{"version":"%s","size":%s}\n' "$VERSION" "$(stat -c %s hangar-board/firmware/hangarboard-picow.bin.gz)" > hangar-board/firmware/picow-version.json
+          # The installer page shows this version number
+          sed -i 's/"version": "[^"]*"/"version": "'"$VERSION"'"/' hangar-board/manifest.json
+          grep -q "\"version\": \"$VERSION\"" hangar-board/manifest.json
           ls -l out/picow hangar-board/firmware
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add hangar-board/firmware/hangarboard-picow.uf2 hangar-board/firmware/hangarboard-picow.bin.gz hangar-board/firmware/picow-version.json
-          git diff --cached --quiet || git commit -m "Hangar Board: Pico W firmware file built from ${GITHUB_SHA::7}"
+          git add hangar-board/firmware/hangarboard-picow.uf2 hangar-board/firmware/hangarboard-picow.bin.gz hangar-board/firmware/picow-version.json hangar-board/firmware/hangarboard-esp32.bin hangar-board/firmware/hangarboard-esp32s3.bin hangar-board/manifest.json
+          git diff --cached --quiet || git commit -m "Hangar Board: firmware files built from ${GITHUB_SHA::7}"
           # Another commit may have landed on the branch while this was compiling
           git pull --rebase origin "${GITHUB_REF_NAME}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
