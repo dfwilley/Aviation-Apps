@@ -55,16 +55,15 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.22.0";
+static const char* FW_VERSION = "1.23.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
 BoardData data;
 WebServer server(80);
-#if HB_PICO
-std::vector<WifiNet> wifiNets;  // up to five networks, saved in the Pico's own flash storage; it joins whichever is in range
+std::vector<WifiNet> wifiNets;  // up to five networks, saved on the board (Pico: its flash storage; ESP32 since 1.23: with the settings); it joins whichever is in range
 unsigned wifiTurn = 0;
-#else
+#if !HB_PICO
 Preferences prefs;
 WiFiManager wm;
 #endif
@@ -778,14 +777,11 @@ void setupServer() {
   server.on("/api/update/check", HTTP_POST, []() { otaNote = "Checking..."; wantOtaCheck = true; sendJson("{\"ok\":true}"); });
   server.on("/api/update/start", HTTP_POST, []() { otaNote = "Downloading the new version. This takes a minute or two."; wantOta = true; sendJson("{\"ok\":true}"); });
   server.on("/api/wifi", HTTP_GET, []() {                      // names only; passwords are never sent to the page
-    JsonDocument d; d["can"] = (bool)HB_PICO;
-#if HB_PICO
+    JsonDocument d; d["can"] = true;
     d["now"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String(""); d["max"] = (int)kMaxWifi;
     JsonArray a = d["nets"].to<JsonArray>(); for (auto& n : wifiNets) a.add(n.ssid);
-#endif
     std::string s; serializeJson(d, s); sendJson(s);
   });
-#if HB_PICO
   server.on("/api/wifi/add", HTTP_POST, []() {                 // kept for when the network in use isn't there; nothing restarts
     JsonDocument d; deserializeJson(d, server.arg("plain"));
     std::string id = d["ssid"] | std::string(""), pw = d["pass"] | std::string("");
@@ -800,12 +796,12 @@ void setupServer() {
     if (!forgetWifi(wifiNets, d["ssid"] | std::string(""))) { sendJson("{\"ok\":false}", 400); return; }
     saveWifi(); sendJson("{\"ok\":true}");
   });
-#endif
   server.on("/api/wifi-reset", HTTP_POST, []() {
     sendJson("{\"ok\":true}"); delay(300);
 #if HB_PICO
     LittleFS.remove("/wifi.json");
 #else
+    wifiNets.clear(); saveWifi();
     wm.resetSettings();
 #endif
     restartBoard();
@@ -866,11 +862,20 @@ String htmlEsc(const String& in) {
   String o; for (size_t i = 0; i < in.length(); i++) { char c = in[i]; if (c == '&') o += "&amp;"; else if (c == '<') o += "&lt;"; else if (c == '>') o += "&gt;"; else if (c == '"') o += "&quot;"; else o += c; }
   return o;
 }
+#endif
+#if HB_PICO
 void loadWifi() { wifiNets = parseWifi(std::string(readFile("/wifi.json").c_str())); }
 void saveWifi() { writeFile("/wifi.json", wifiToJson(wifiNets).c_str()); }
+#else
+void loadWifi() { prefs.begin("hb", true); String s = prefs.getString("wifi", ""); prefs.end(); wifiNets = parseWifi(std::string(s.c_str())); }
+void saveWifi() { prefs.begin("hb", false); prefs.putString("wifi", wifiToJson(wifiNets).c_str()); prefs.end(); }
+#endif
 std::vector<std::string> wifiInSight() {
   std::vector<std::string> seen; int n = WiFi.scanNetworks();
-  for (int i = 0; i < n; i++) seen.push_back(WiFi.SSID(i));
+  for (int i = 0; i < n; i++) seen.push_back(std::string(String(WiFi.SSID(i)).c_str()));
+#if !HB_PICO
+  WiFi.scanDelete();
+#endif
   return seen;
 }
 bool tryWifi(const WifiNet& n, int quarterSeconds) {
@@ -882,12 +887,25 @@ bool tryWifi(const WifiNet& n, int quarterSeconds) {
 // Start-up: the saved networks that are in range first, in list order, then the rest in case one hides its name.
 bool joinWifi() {
   if (wifiNets.empty()) return false;
-  WiFi.mode(WIFI_STA); WiFi.setHostname("hangarboard");
+  WiFi.mode(WIFI_STA);
+#if HB_PICO
+  WiFi.setHostname("hangarboard");
+#endif
   std::vector<std::string> seen = wifiInSight();
   for (auto& n : wifiNets) if (std::find(seen.begin(), seen.end(), n.ssid) != seen.end() && tryWifi(n, 80)) return true;
   for (auto& n : wifiNets) if (std::find(seen.begin(), seen.end(), n.ssid) == seen.end() && tryWifi(n, wifiNets.size() > 1 ? 40 : 80)) return true;
   return false;
 }
+// Called every 30 seconds. When the connection is gone, look for any saved network and join the first one in sight;
+// with none in sight, try them in turn anyway (one may hide its name). The join is started afresh each time.
+void keepWifi() {
+  if (WiFi.status() == WL_CONNECTED || wifiNets.empty()) return;
+  WiFi.disconnect();
+  int k = wifiNets.size() > 1 ? pickWifi(wifiNets, wifiInSight()) : 0;
+  if (k < 0) k = wifiTurn++ % wifiNets.size();
+  WiFi.begin(wifiNets[k].ssid.c_str(), wifiNets[k].pass.c_str());
+}
+#if HB_PICO
 // The Pico makes its own "HangarBoard-Setup" network with a page for choosing the hangar Wi-Fi.
 // Runs until a network is saved (then restarts). With a timeout, returns when it runs out.
 void wifiSetupPortal(unsigned long timeoutMs) {
@@ -937,18 +955,39 @@ void connectWifi() {
   if (wifiNets.empty()) wifiSetupPortal(0);                  // first power-up: wait here until a network is chosen
   while (!joinWifi()) wifiSetupPortal(180000);                 // saved network not answering: offer setup for 3 minutes, then try it again
 }
-// Called every 30 seconds. When the connection is gone, look for any saved network and join the first one in sight;
-// with none in sight, try them in turn anyway (one may hide its name). The join is started afresh each time.
-void keepWifi() {
-  if (WiFi.status() == WL_CONNECTED || wifiNets.empty()) return;
-  WiFi.disconnect();
-  int k = wifiNets.size() > 1 ? pickWifi(wifiNets, wifiInSight()) : 0;
-  if (k < 0) k = wifiTurn++ % wifiNets.size();
-  WiFi.begin(wifiNets[k].ssid.c_str(), wifiNets[k].pass.c_str());
-}
 #else
+// ESP32. The setup network and its page are WiFiManager's, as before. Since 1.23 the board also keeps its own list of up
+// to five networks (the one WiFiManager holds is copied in the first time) and joins whichever is in range.
+void rememberJoined() {                                        // the network in use goes to the top of the list
+  if (WiFi.status() != WL_CONNECTED) return;
+  std::string id = WiFi.SSID().c_str(), pw = WiFi.psk().c_str();
+  if (id.empty()) return;
+  for (auto& n : wifiNets) if (n.ssid == id && n.pass == pw) return;
+  if (addWifi(wifiNets, id, pw)) saveWifi();
+}
+void wifiPortalSteps() {
+  showMessage("Wi-Fi setup", {
+    "1. On your phone, open Wi-Fi settings and join the network \"HangarBoard-Setup\".",
+    "2. A setup page opens. If it doesn't, open a browser and go to 192.168.4.1",
+    "3. Tap \"Configure WiFi\", choose your hangar network, and enter its password.",
+    "The board then connects and shows the weather. Settings: http://hangarboard.local"});
+}
 void connectWifi() {
   WiFi.mode(WIFI_STA);
+  loadWifi();
+  wm.setTitle("Hangar Board");
+  if (!wifiNets.empty()) {
+    // None of the saved networks answering: offer setup for 3 minutes, then try them again (the same as the Pico W).
+    wm.setAPCallback([](WiFiManager*) { wifiPortalSteps(); });
+    while (!joinWifi()) {
+      wm.setConfigPortalTimeout(180);
+      if (wm.startConfigPortal(AP_NAME)) break;
+      WiFi.mode(WIFI_STA);
+    }
+    rememberJoined();
+    WiFi.setAutoReconnect(true);
+    return;
+  }
   wm.setConfigPortalTimeout(900);
   wm.setTitle("Hangar Board");
   wm.setAPCallback([](WiFiManager*) {
@@ -962,9 +1001,9 @@ void connectWifi() {
     showMessage("Wi-Fi not set up", {"Setup timed out. Unplug the board and plug it back in to try again."});
     delay(2000); ESP.deepSleep(0);
   }
+  rememberJoined();
   WiFi.setAutoReconnect(true);
 }
-void keepWifi() { if (WiFi.status() != WL_CONNECTED) WiFi.reconnect(); }
 #endif
 
 /* ---------- setup and loop ---------- */
