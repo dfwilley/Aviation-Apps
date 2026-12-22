@@ -129,7 +129,7 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <p class="muted">The board downloads the new version over Wi-Fi and restarts. Your settings are kept. If an update ever fails, the board keeps its old version, and loading by USB still works.</p></div></div>
 
 <h2>Wi-Fi</h2>
-<div class="card"><div id="wifiMany" style="display:none"><p class="muted">The board remembers up to five networks and joins whichever one is in range. Passwords stay on the board. To drop one, tick it and tap Forget. The network in use now can't be ticked.</p>
+<div class="card"><div id="wifiMany" style="display:none"><p class="muted">The board remembers up to five networks and joins whichever one is in range. Passwords stay on the board. To move the board to another saved network that is in range, tap Use beside it; that network also goes to the top of the list, so the board picks it first from then on. To drop one, tick it and tap Forget. The network in use now can't be ticked.</p>
 <div id="wifiList"></div>
 <div class="row" id="wifiForgetRow" style="margin:6px 0 12px;display:none"><button type="button" id="wifiForgetBtn" onclick="wifiForgetPicked()" disabled>Forget the ticked network</button></div>
 <label for="wifiName">Add a network</label><input id="wifiName" placeholder="Network name" autocapitalize="none" autocorrect="off" maxlength="32">
@@ -247,9 +247,14 @@ function otaWait(){otaTries++;fetch('/api/update').then(r=>r.json()).then(u=>{if
 function wifiShow(){fetch('/api/wifi').then(r=>r.json()).then(w=>{if(!w.can)return;$('wifiMany').style.display='';var L=$('wifiList'),nets=w.nets||[];L.textContent='';
  nets.forEach(function(n,i){var used=n==w.now,r=document.createElement('label');r.style.cssText='display:flex;gap:10px;align-items:center;color:#1a1a1a;font-size:16px;margin:6px 0';
   var c=document.createElement('input');c.type='checkbox';c.className='wifiPick';c.dataset.n=n;c.disabled=used;c.style.cssText='width:24px;min-height:24px;flex:none';c.onchange=wifiPicked;
-  var t=document.createElement('span');t.textContent=n;r.appendChild(c);r.appendChild(t);if(used){var b=document.createElement('b');b.textContent='(in use now)';r.appendChild(b)}L.appendChild(r)});
+  var t=document.createElement('span');t.textContent=n;r.appendChild(c);r.appendChild(t);if(used){var b=document.createElement('b');b.textContent='(in use now)';r.appendChild(b)}else if(w.now){var u=document.createElement('button');u.type='button';u.className='wifiUse';u.textContent='Use';u.style.cssText='margin-left:auto;flex:none';u.onclick=function(e){e.preventDefault();wifiUse(n)};r.appendChild(u)}L.appendChild(r)});
  if(!nets.length){var p=document.createElement('p');p.className='muted';p.textContent='No networks saved.';L.appendChild(p)}
  $('wifiForgetRow').style.display=nets.some(function(n){return n!=w.now})?'':'none';wifiPicked()}).catch(()=>{})}
+var wifiTries=0,wifiArm='';function wifiUse(n){if(wifiArm!=n){wifiArm=n;$('wifiMsg').textContent='Tap Use beside "'+n+'" again to move the board to it. This page loses the board for about half a minute.';setTimeout(function(){if(wifiArm==n)wifiArm=''},8000);return}
+ wifiArm='';post('/api/wifi/use',{ssid:n}).then(function(r){if(!r.ok){$('wifiMsg').textContent='The board did not take that. Reload this page and try again.';return}
+  document.querySelectorAll('.wifiUse').forEach(function(b){b.disabled=true});$('wifiMsg').textContent='Moving the board to "'+n+'". This takes up to half a minute.';wifiTries=0;setTimeout(function(){wifiWait(n)},6000)})}
+function wifiWait(n){wifiTries++;fetch('/api/wifi').then(r=>r.json()).then(function(w){if(w.busy){if(wifiTries<25)setTimeout(function(){wifiWait(n)},3000);return}wifiShow();$('wifiMsg').textContent=w.note||(w.now==n?'The board is now on "'+n+'".':'The board is on "'+w.now+'".')})
+ .catch(function(){if(wifiTries<25)setTimeout(function(){wifiWait(n)},3000);else $('wifiMsg').textContent='This page can\'t find the board. If it moved to "'+n+'", put this phone or computer on that network too, then open hangarboard.local again.'})}
 function wifiPicked(){var n=document.querySelectorAll('.wifiPick:checked').length,b=$('wifiForgetBtn');b.disabled=!n;b.textContent=n>1?'Forget the '+n+' ticked networks':'Forget the ticked network'}
 function wifiForgetPicked(){var names=[];document.querySelectorAll('.wifiPick:checked').forEach(function(c){names.push(c.dataset.n)});if(!names.length)return;
  var go=Promise.resolve();names.forEach(function(n){go=go.then(function(){return post('/api/wifi/forget',{ssid:n})})});

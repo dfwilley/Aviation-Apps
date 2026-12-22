@@ -623,6 +623,12 @@ inline bool forgetWifi(std::vector<WifiNet>& nets, const std::string& ssid) {
   for (size_t i = 0; i < nets.size(); i++) if (nets[i].ssid == ssid) { nets.erase(nets.begin() + i); return true; }
   return false;
 }
+// "Use this network" on the settings page: the chosen network moves to the top of the list, so the board also picks it
+// first after a power cut. False when the name isn't saved.
+inline bool useWifi(std::vector<WifiNet>& nets, const std::string& ssid) {
+  for (size_t i = 0; i < nets.size(); i++) if (nets[i].ssid == ssid) { WifiNet n = nets[i]; nets.erase(nets.begin() + i); nets.insert(nets.begin(), n); return true; }
+  return false;
+}
 // Which saved network to try: the first one on the list that the scan can see, or -1 when none is in sight.
 inline int pickWifi(const std::vector<WifiNet>& nets, const std::vector<std::string>& seen) {
   for (size_t i = 0; i < nets.size(); i++) if (std::find(seen.begin(), seen.end(), nets[i].ssid) != seen.end()) return (int)i;

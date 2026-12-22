@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.24.1";
+static const char* FW_VERSION = "1.25.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -63,6 +63,7 @@ BoardData data;
 WebServer server(80);
 std::vector<WifiNet> wifiNets;  // up to five networks, saved on the board (Pico: its flash storage; ESP32 since 1.23: with the settings); it joins whichever is in range
 unsigned wifiTurn = 0;
+std::string wifiUse, wifiNote;      // "Use this network" on the settings page: the name waiting to be joined, and what came of the last one
 #if !HB_PICO
 Preferences prefs;
 WiFiManager wm;
@@ -804,6 +805,7 @@ void setupServer() {
     JsonDocument d; d["can"] = true;
     d["now"] = WiFi.status() == WL_CONNECTED ? WiFi.SSID() : String(""); d["max"] = (int)kMaxWifi;
     JsonArray a = d["nets"].to<JsonArray>(); for (auto& n : wifiNets) a.add(n.ssid);
+    d["note"] = wifiNote; d["busy"] = !wifiUse.empty();
     std::string s; serializeJson(d, s); sendJson(s);
   });
   server.on("/api/wifi/add", HTTP_POST, []() {                 // kept for when the network in use isn't there; nothing restarts
@@ -814,6 +816,13 @@ void setupServer() {
     // keep the network in use at the top of the list unless it is the one being retyped
     if (!cur.empty() && cur != id) for (size_t i = 1; i < nets.size(); i++) if (nets[i].ssid == cur) { std::swap(nets[0], nets[i]); break; }
     wifiNets = nets; saveWifi(); sendJson("{\"ok\":true}");
+  });
+  server.on("/api/wifi/use", HTTP_POST, []() {                 // answered first; the loop does the change, because it drops this connection
+    JsonDocument d; deserializeJson(d, server.arg("plain"));
+    std::string id = d["ssid"] | std::string(""); bool have = false;
+    for (auto& n : wifiNets) if (n.ssid == id) have = true;
+    if (!have) { sendJson("{\"ok\":false}", 400); return; }
+    wifiNote = ""; wifiUse = id; sendJson("{\"ok\":true}");
   });
   server.on("/api/wifi/forget", HTTP_POST, []() {
     JsonDocument d; deserializeJson(d, server.arg("plain"));
@@ -928,6 +937,28 @@ void keepWifi() {
   int k = wifiNets.size() > 1 ? pickWifi(wifiNets, wifiInSight()) : 0;
   if (k < 0) k = wifiTurn++ % wifiNets.size();
   WiFi.begin(wifiNets[k].ssid.c_str(), wifiNets[k].pass.c_str());
+}
+// "Use this network" on the settings page. The board looks first, so a network that is out of range costs nothing; then it
+// leaves the network it is on and joins the chosen one. If that fails it goes back to whichever saved network answers.
+// The chosen network moves to the top of the list only once it has been joined.
+void switchWifi() {
+  std::string id = wifiUse; delay(300);                        // let the page have its answer first
+  WifiNet pick; bool have = false;
+  for (auto& n : wifiNets) if (n.ssid == id) { pick = n; have = true; }
+  if (!have) { wifiUse = ""; return; }
+  if (WiFi.status() == WL_CONNECTED && std::string(WiFi.SSID().c_str()) == id) { wifiNote = "The board is already on \"" + id + "\"."; wifiUse = ""; return; }
+  std::vector<std::string> seen = wifiInSight();
+  if (std::find(seen.begin(), seen.end(), id) == seen.end()) { wifiNote = "The board can't see \"" + id + "\" from here, so it stayed where it was."; wifiUse = ""; return; }
+  WiFi.disconnect(); delay(200);
+  if (tryWifi(pick, 80)) {
+    useWifi(wifiNets, id); saveWifi();
+    wifiNote = "The board is now on \"" + id + "\".";
+    wantUpdate = true;                                         // the address on the screen's bottom line has changed
+  } else {
+    wifiNote = "The board could not join \"" + id + "\" (wrong password, or a weak signal), so it went back.";
+    if (!joinWifi()) wifiNote = "The board could not join \"" + id + "\" and is looking for its other networks.";   // keepWifi carries on from here
+  }
+  wifiUse = "";
 }
 #if HB_PICO
 // The Pico makes its own "HangarBoard-Setup" network with a page for choosing the hangar Wi-Fi.
@@ -1058,6 +1089,7 @@ void loop() {
 #endif
   if (wantRestart) { delay(500); restartBoard(); }
   static unsigned long lastWifiCheck = 0;
+  if (!wifiUse.empty()) { switchWifi(); lastWifiCheck = millis(); }
   if (millis() - lastWifiCheck > 30000) { lastWifiCheck = millis(); keepWifi(); }
   if (WiFi.status() == WL_CONNECTED && (missedUpdate || missedFeed || missedMfb)) {   // the network is back: do now whatever was skipped while it was away
     if (!timeOk) startTime();
