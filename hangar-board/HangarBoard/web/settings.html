@@ -105,7 +105,8 @@ pre{white-space:pre-wrap;font-size:13px;background:#f0f0ee;padding:8px;border-ra
 <label for="powerPin">Display power pin</label><select id="powerPin"></select>
 <p class="muted">Only for a driver board with a PWR pin, such as Waveshare's e-Paper Driver HAT: the board holds this pin on so the display gets power. Leave it at None if PWR is wired to 3V3 or the board has no PWR pin. The display's VCC wire still goes to 3V3.</p>
 <p class="muted" id="pinHelp" style="display:none">On the Pico W, use GP numbers. The SCK and MOSI pins must be a matching pair: SCK on 2, 6, 18 or 22 with MOSI on 3, 7, 19 or 23, or SCK on 10, 14 or 26 with MOSI on 11, 15 or 27. Pins that can't work are replaced by the Waveshare module's pins.</p>
-<p class="muted">Changing the display or wiring restarts the board.</p></div>
+<p class="muted">Changing the display or wiring restarts the board.</p>
+<p class="muted" id="epdCheck"></p></div>
 
 <h2>Backup and import</h2>
 <div class="card"><textarea id="io" placeholder="Paste settings here to import them"></textarea>
@@ -138,7 +139,12 @@ function $(i){return document.getElementById(i)}
 function msg(t,cls){var s=$('status');s.textContent=t;s.className='muted '+(cls||'')}
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function load(){fetch('/api/config').then(r=>r.json()).then(c=>{cfg=c;fill();$('feedUrl').value=cfg.feedUrl||'';status();otaPoll();wifiShow()}).catch(()=>msg('Could not reach the board','bad'))}
-function status(){fetch('/api/status').then(r=>r.json()).then(s=>{$('pageNow').textContent='On the screen now: '+(s.page||'Main')+' page'+(s.buttonPin<0?' · no button pin in use':'')+(s.backPin>=0&&cfg.backMode===0?' · switch set to step '+(s.backNow?'backwards':'forwards'):'')+' · firmware '+(s.version||'');msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
+function epdSays(s){var t=s.drawMs,pico=cfg.board=='pico',pin=(pico?'GP':'GPIO ')+s.busyPin;if(t==null||t<0)return 'Display check: the screen has not been drawn since the board started.';
+ var sec=(t/1000).toFixed(1),lvl=' BUSY ('+pin+') reads '+(s.busyNow?'high':'low')+' now.';
+ if(t<1500)return 'Display check: the display is NOT answering. The last draw took '+sec+' seconds, too quick for a real screen change, so the display never said it was busy. Check that the display has power (VCC on 3.3 V, and the PWR pin if the driver board has one), the ribbon is fully in, and the BUSY and RST wires are on the right pins.'+lvl;
+ if(t>((cfg.panel==0||cfg.panel==3)?45000:12000))return 'Display check: the display may be stuck busy. The last draw took '+sec+' seconds, which means the board gave up waiting. Check the BUSY wire, the display\'s power, and that the display type above is the right one.'+lvl;
+ return 'Display check: the display answered normally. The last draw took '+sec+' seconds.'+lvl}
+function status(){fetch('/api/status').then(r=>r.json()).then(s=>{$('pageNow').textContent='On the screen now: '+(s.page||'Main')+' page'+(s.buttonPin<0?' · no button pin in use':'')+(s.backPin>=0&&cfg.backMode===0?' · switch set to step '+(s.backNow?'backwards':'forwards'):'')+' · firmware '+(s.version||'');msg('Last screen update '+(s.updated||'not yet')+(s.wxError?' · weather: '+s.wxError:''), s.wxError?'bad':'ok');$('epdCheck').textContent=epdSays(s);$('raw').textContent=(s.metar||'—')+'\n\n'+(s.taf||'')})}
 function fillPages(){var b=$('buttonPin'),pico=cfg.board=='pico',o='<option value="-2">Usual ('+(pico?'GP15':'GPIO 0, the BOOT button')+')</option><option value="-1">No button</option>',k=$('backPin'),ko='<option value="-2">Usual ('+(pico?'GP14':'none')+')</option><option value="-1">None</option>',pins='';
  for(var i=0;i<=(pico?28:39);i++){if(pico&&i>=23&&i<=25)continue;pins+='<option value="'+i+'">'+(pico?'GP':'GPIO ')+i+'</option>'}
  b.innerHTML=o+pins;b.value=cfg.buttonPin==null?-2:cfg.buttonPin;k.innerHTML=ko+pins;k.value=cfg.backPin==null?-2:cfg.backPin;$('backMode').value=cfg.backMode==0?0:1;var pw=$('powerPin');pw.innerHTML='<option value="-1">None</option>'+pins;pw.value=cfg.powerPin==null?-1:cfg.powerPin;$('pageIds').value=cfg.pageIds||'';$('pageMin').value=cfg.pageMin||5}
