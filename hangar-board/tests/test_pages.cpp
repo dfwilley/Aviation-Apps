@@ -141,6 +141,8 @@ int main() {
     check("joins the first saved network in sight", pickWifi(n, {"Neighbor", "Hangar", "FBO"}) == 2 && pickWifi(n, {"Neighbor"}) == -1);
     std::vector<WifiNet> last = one;
     check("forgets one network but never the last", forgetWifi(n, "FBO") && n.size() == 4 && !forgetWifi(n, "Nope") && !forgetWifi(last, "Hangar") && last.size() == 1);
+    { std::vector<WifiNet> u = parseWifi(wifiToJson(n)); std::string was0 = u[0].ssid, pick = u[2].ssid, pw = u[2].pass;
+      check("Use this network moves it to the top and keeps the rest in order", useWifi(u, pick) && u.size() == 4 && u[0].ssid == pick && u[0].pass == pw && u[1].ssid == was0 && !useWifi(u, "Nope") && u.size() == 4); }
     check("a damaged file gives an empty list", parseWifi("oops").empty() && parseWifi("{\"nets\":[{\"pass\":\"x\"}]}").empty());
   }
 
