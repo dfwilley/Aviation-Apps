@@ -156,7 +156,7 @@ inline void drawTodoPage(Painter& p, const PageData& d) {
 inline void drawFuelPage(Painter& p, const PageData& d) {
   const int L = 14; int y = 70;
   if (d.fuel.empty()) {
-    drawPageNote(p, 90, "No fuel prices yet", "Prices come with the daily maintenance file, for the airports nearest Tucson. They show here after the next daily update.");
+    drawPageNote(p, 90, "No fuel prices yet", "The prices for the airports nearest Tucson couldn't be downloaded. The board tries again the next time this page is shown.");
     return;
   }
   auto best = [](const FuelPrice& f) { double a = f.self > 0 ? f.self : 99, b = f.full > 0 ? f.full : 99; return std::min(a, b); };

@@ -4,6 +4,7 @@
 // All the data below is made up, in the shape each source sends.
 #include "pages_logic.h"
 #include <cstdio>
+#include <cmath>
 using namespace hb;
 
 static int failed = 0;
@@ -213,6 +214,11 @@ int main() {
     { StrSrc src{list}; BodyReader<StrSrc> body(src, false); std::vector<TfrItem> tf; check("an answer sent in one piece is read the same way", parseTfrs(body, st, tf) && tf.size() == 2); }
     { StrSrc src{cut.substr(0, 30)}; BodyReader<StrSrc> body(src, true); std::vector<TfrItem> tf; check("an answer that stops part way is refused", !parseTfrs(body, st, tf)); }
     { StrSrc src{"zz\r\n[]"}; BodyReader<StrSrc> body(src, true); std::vector<TfrItem> tf; check("pieces with a bad length line are refused", !parseTfrs(body, st, tf)); } }
+
+  { std::vector<FuelPrice> fu; std::string day;
+    check("the public prices file is read", parseFuelFile("{\"schema\":1,\"fuel\":[{\"id\":\"ktus\",\"name\":\"Tucson International\",\"fbo\":\"Executive Air\",\"full\":8.3},{\"id\":\"E77\",\"self\":6.85,\"posted\":\"2026-11-12\"}],\"fuelCheckedAt\":\"2026-12-22T12:08:00Z\"}", fu, day)
+          && fu.size() == 2 && fu[0].id == "KTUS" && fabs(fu[0].full - 8.3) < 1e-6 && fabs(fu[1].self - 6.85) < 1e-6 && fu[1].posted == "2026-11-12" && day == "2026-12-22");
+    check("a page that isn't the prices file is refused", !parseFuelFile("<html>Not found</html>", fu, day) && !parseFuelFile("{\"schema\":1,\"items\":[]}", fu, day)); }
 
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;

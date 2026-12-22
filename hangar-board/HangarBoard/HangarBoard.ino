@@ -80,6 +80,10 @@ int curPage = PAGE_MAIN, btnPin = -1, backPin = -1;
 volatile int pressCount = 0, backCount = 0, webSteps = 0; volatile unsigned long lastPressMs = 0, lastBackMs = 0;
 unsigned long pageShownAt = 0;
 std::vector<FuelPrice> feedFuel; std::string feedFuelDate;      // from the daily data file
+// A board with no daily data file (or one whose file carries no prices) reads the public prices file instead: the same
+// ten airports near Tucson, written each morning. It is fetched when the Fuel page is shown, at most every 6 hours.
+static const char* FUEL_URL = "https://dfwilley.github.io/Aviation-Apps/hangar-board/fuel/tucson.json";
+std::vector<FuelPrice> pubFuel; std::string pubFuelDate; unsigned long pubFuelAt = 0;
 std::vector<FlightRow> mfbRecent;                               // from the same MyFlightbook answer that gives the Hobbs time
 
 /* ---------- settings storage ---------- */
@@ -689,7 +693,14 @@ void fillPage(PageData& pd, time_t now, int off) {
       else if (!parseTodo(body.c_str(), cfg.items, cfg.tach, pd.todayDays, pd.todo, pd.todoSoon, pd.todoOpen)) pd.error = "unexpected answer";
     }
   } else if (pd.page == PAGE_FUEL) {
-    pd.fuel = feedFuel; pd.fuelDate = feedFuelDate;
+    if (!feedFuel.empty()) { pd.fuel = feedFuel; pd.fuelDate = feedFuelDate; }
+    else {
+      if (WiFi.status() == WL_CONNECTED && (pubFuel.empty() || millis() - pubFuelAt > 6UL * 3600000UL)) {
+        std::string body; int code = 0; std::vector<FuelPrice> got; std::string day;
+        if (httpGet(FUEL_URL, body, code) && parseFuelFile(body.c_str(), got, day) && !got.empty()) { pubFuel = got; pubFuelDate = day; pubFuelAt = millis(); }
+      }
+      pd.fuel = pubFuel; pd.fuelDate = pubFuelDate;
+    }
   } else {
     pd.flights = mfbRecent; pd.mfbConnected = mfb.refresh.length() > 0;
   }

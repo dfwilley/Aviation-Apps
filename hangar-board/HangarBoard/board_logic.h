@@ -423,6 +423,29 @@ inline std::string fuelDateText(const std::string& posted) {
 }
 struct FuelPrice { std::string id, name, fbo, posted; double self = 0, full = 0; };
 struct Feed { std::vector<DueItem> items; double hobbs = 0; std::string hobbsDate, date; std::vector<FuelPrice> fuel; std::string fuelDate; };
+// The "fuel" list and "fuelCheckedAt" day, laid out the same in the daily data file and in the public prices file.
+inline void readFuel(JsonDocument& d, std::vector<FuelPrice>& fuel, std::string& fuelDate) {
+  int y, m, dd;
+  for (JsonObject o : d["fuel"].as<JsonArray>()) {
+    if (fuel.size() >= 16) break;
+    FuelPrice f; f.id = o["id"] | std::string(""); if (f.id.empty() || f.id.size() > 5) continue;
+    for (auto& ch : f.id) ch = toupper((unsigned char)ch);
+    f.name = o["name"] | std::string(""); f.fbo = o["fbo"] | std::string(""); f.posted = o["posted"] | std::string("");
+    if (f.name.size() > 40) f.name.resize(40);
+    if (f.fbo.size() > 40) f.fbo.resize(40);
+    if (f.posted.size() > 10) f.posted.resize(10);
+    f.self = o["self"] | 0.0; f.full = o["full"] | 0.0;
+    fuel.push_back(f);
+  }
+  std::string fd = d["fuelCheckedAt"] | std::string(""); if (fd.size() >= 10 && parseDate(fd.substr(0, 10), y, m, dd)) fuelDate = fd.substr(0, 10);
+}
+// The public prices file (hangar-board/fuel/tucson.json on the project's web pages), for a board with no daily data file.
+inline bool parseFuelFile(const char* json, std::vector<FuelPrice>& fuel, std::string& fuelDate) {
+  JsonDocument d; if (deserializeJson(d, json)) return false;
+  if ((d["schema"] | 0) != 1 || !d["fuel"].is<JsonArray>()) return false;
+  fuel.clear(); fuelDate.clear(); readFuel(d, fuel, fuelDate);
+  return true;
+}
 inline bool parseFeed(const char* json, Feed& out) {
   JsonDocument d; if (deserializeJson(d, json)) return false;
   if ((d["schema"] | 0) != 1 || !d["items"].is<JsonArray>()) return false;
@@ -443,18 +466,7 @@ inline bool parseFeed(const char* json, Feed& out) {
     it.kind = hasD && hasH ? 'b' : hasH ? 'h' : 'd';
     out.items.push_back(it);
   }
-  for (JsonObject o : d["fuel"].as<JsonArray>()) {                 // optional; older files have none
-    if (out.fuel.size() >= 16) break;
-    FuelPrice f; f.id = o["id"] | std::string(""); if (f.id.empty() || f.id.size() > 5) continue;
-    for (auto& ch : f.id) ch = toupper((unsigned char)ch);
-    f.name = o["name"] | std::string(""); f.fbo = o["fbo"] | std::string(""); f.posted = o["posted"] | std::string("");
-    if (f.name.size() > 40) f.name.resize(40);
-    if (f.fbo.size() > 40) f.fbo.resize(40);
-    if (f.posted.size() > 10) f.posted.resize(10);
-    f.self = o["self"] | 0.0; f.full = o["full"] | 0.0;
-    out.fuel.push_back(f);
-  }
-  std::string fd = d["fuelCheckedAt"] | std::string(""); if (fd.size() >= 10 && parseDate(fd.substr(0, 10), y, m, dd)) out.fuelDate = fd.substr(0, 10);
+  readFuel(d, out.fuel, out.fuelDate);                             // optional; older files have none
   return true;
 }
 // Replace the database items on the board with the file's list. The owner's own items are kept, and the
