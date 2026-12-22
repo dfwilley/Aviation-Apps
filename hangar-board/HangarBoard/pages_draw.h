@@ -118,16 +118,22 @@ inline void drawTfrPage(Painter& p, const PageData& d) {
 // The N721NE To Do List's open items that are due soon (see parseTodo), in two columns, nearest first, overdue in the alert color.
 inline void drawTodoPage(Painter& p, const PageData& d) {
   const int colW = 376, xs[2] = {14, 410}, top = 96, bottom = 428;
-  if (!d.todoSetUp) { drawPageNote(p, 90, "To Do list isn't set up", "This page reads your N721NE To Do List with the same GitHub link and key as the automatic maintenance list. Paste those on the settings page (http://hangarboard.local)."); return; }
-  if (!d.error.empty()) { drawPageNote(p, 90, "To Do list couldn't be read", "GitHub didn't give the list (" + d.error + "). The board will try again the next time this page comes up."); return; }
-  char rest[80]; snprintf(rest, sizeof rest, "%d open item%s in all on the To Do List page", d.todoOpen, d.todoOpen == 1 ? "" : "s");
+  if (!d.todoSetUp && d.todoMine == 0) { drawPageNote(p, 90, "The To Do list is empty", "Type your list on the settings page (http://hangarboard.local), under To Do list. The page can also read an N721NE To Do List with the same GitHub link and key as the automatic maintenance list."); return; }
+  if (!d.error.empty() && d.todo.empty()) { drawPageNote(p, 90, "To Do list couldn't be read", "GitHub didn't give the list (" + d.error + "). The board will try again the next time this page comes up."); return; }
+  char rest[96];
+  if (!d.todoSetUp) snprintf(rest, sizeof rest, "Typed on the settings page");
+  else if (!d.error.empty()) snprintf(rest, sizeof rest, "Connected list not read (%s)", d.error.substr(0, 40).c_str());
+  else snprintf(rest, sizeof rest, "%d open item%s in all on the To Do List page", d.todoOpen, d.todoOpen == 1 ? "" : "s");
   if (d.todo.empty()) {
     p.text(&FreeSansBold18pt7b, 14, 110, "Nothing on the To Do list is due soon", C_BLACK);
     p.text(&FreeSans12pt7b, 14, 150, "Due soon means within 3 months or 10 flight hours, or overdue.", C_BLACK);
     if (d.todoOpen > 0) p.text(&FreeSans12pt7b, 14, 184, rest, C_BLACK);
     return;
   }
-  char h[80]; snprintf(h, sizeof h, "%d due soon (within 3 months or 10 flight hours)", d.todoSoon);
+  char h[96]; int total = d.todoSoon + d.todoMine;
+  if (!d.todoSetUp) snprintf(h, sizeof h, "%d to do", d.todoMine);
+  else if (d.todoMine) snprintf(h, sizeof h, "%d due soon from your To Do List, %d typed on the board", d.todoSoon, d.todoMine);
+  else snprintf(h, sizeof h, "%d due soon (within 3 months or 10 flight hours)", d.todoSoon);
   p.text(&FreeSansBold12pt7b, 14, 68, h, C_BLACK);
   p.g.drawFastHLine(14, 78, 772, C_BLACK);
   int col = 0, y = top, shown = 0;
@@ -147,7 +153,7 @@ inline void drawTodoPage(Painter& p, const PageData& d) {
   }
   p.g.drawFastVLine(400, 84, 452 - 84, C_BLACK);
   char b[96];
-  if (shown < d.todoSoon) snprintf(b, sizeof b, "+ %d more due soon on the To Do List page", d.todoSoon - shown);
+  if (shown < total) snprintf(b, sizeof b, d.todoSetUp ? "+ %d more on the To Do List page" : "+ %d more on the settings page", total - shown);
   else snprintf(b, sizeof b, "%s", rest);
   p.g.fillRect(401, 434, 399, 20, C_WHITE);
   p.text(&FreeSans9pt7b, 410, 450, b, C_BLACK);

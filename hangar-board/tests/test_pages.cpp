@@ -262,6 +262,22 @@ int main() {
   { Config c; c.pagesOff = (1 << PAGE_SUN) | (1 << PAGE_WX); c.pageOrder = "87654321"; c.logbook = 2; Config d; configFromJson(d, configToJson(c), BOARD_ESP32);
     check("the page choices survive saving and loading", d.pagesOff == c.pagesOff && d.pageOrder == "87654321" && d.logbook == 2); }
 
+  // the board's own To Do list
+  { Config c; c.todo.push_back({"Order brake pads", "2027-01-15", false}); c.todo.push_back({"Wash the airplane", "", false}); c.todo.push_back({"Old job", "2026-11-01", true}); c.todo.push_back({"Renew hangar lease", "2026-12-01", false});
+    Config d; configFromJson(d, configToJson(c), BOARD_ESP32);
+    check("the board's own To Do list survives saving and loading", d.todo.size() == 4 && d.todo[0].text == "Order brake pads" && d.todo[0].due == "2027-01-15" && d.todo[1].due.empty() && d.todo[2].done && !d.todo[3].done);
+    std::vector<TodoItem> t; TodoItem g; g.title = "From the connected list"; g.due = "2027-01-01"; g.rank = 10; t.push_back(g);
+    int n = addLocalTodo(d.todo, daysFromCivil(2026, 12, 22), t);
+    check("open lines go on the page, ticked ones don't", n == 3 && t.size() == 4);
+    check("dated lines sort in with the connected list and undated ones go last", t[0].title == "Renew hangar lease" && t[0].late && t[0].mine && t[1].title == "From the connected list" && !t[1].mine && t[2].title == "Order brake pads" && t[3].title == "Wash the airplane");
+    check("a line with no date has no due wording", todoDueText(t[3]).empty() && todoDueText(t[0]) == "OVERDUE Dec 1, 2026" && todoDueText(t[2]) == "due Jan 15, 2027");
+    Config e; configFromJson(e, "{\"todo\":[{\"text\":\"\"},{\"text\":\"Bad date\",\"due\":\"soon\"}]}", BOARD_ESP32);
+    BoardData bd; fillItems(bd, d, daysFromCivil(2026, 12, 22));
+    check("open To Do lines go on the main screen, soonest first", bd.todo.size() == 3 && bd.todo[0].label == "Renew hangar lease" && bd.todo[0].alert && bd.todo[0].value == "Dec 1" && bd.todo[1].value == "Jan 15" && bd.todo[2].label == "Wash the airplane" && bd.todo[2].value.empty());
+    Config f; configFromJson(f, "{\"note\":\"Check left brake pad\\nat next flight\",\"todo\":[{\"text\":\"One\"}]}", BOARD_ESP32);
+    check("a note saved before 1.24 becomes a To Do line", f.note.empty() && f.todo.size() == 2 && f.todo[1].text == "Check left brake pad at next flight");
+    check("an empty line is dropped and a date that isn't one is cleared", e.todo.size() == 1 && e.todo[0].due.empty()); }
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
 }

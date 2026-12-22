@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.23.0";
+static const char* FW_VERSION = "1.24.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -692,6 +692,8 @@ void fillPage(PageData& pd, time_t now, int off) {
       if (!httpGet(String(link.c_str()), body, code, key)) pd.error = errText(code).c_str();
       else if (!parseTodo(body.c_str(), cfg.items, cfg.tach, pd.todayDays, pd.todo, pd.todoSoon, pd.todoOpen)) pd.error = "unexpected answer";
     }
+    if (!pd.todoSetUp) pd.error.clear();                       // the board's own list needs no Wi-Fi
+    pd.todoMine = addLocalTodo(cfg.todo, pd.todayDays, pd.todo);
   } else if (pd.page == PAGE_FUEL) {
     if (!feedFuel.empty()) { pd.fuel = feedFuel; pd.fuelDate = feedFuelDate; }
     else {

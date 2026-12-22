@@ -1,6 +1,6 @@
 {
   "name": "Hangar Board",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "new_install_prompt_erase": true,
   "builds": [
     { "chipFamily": "ESP32", "parts": [ { "path": "firmware/hangarboard-esp32.bin", "offset": 0 } ] },

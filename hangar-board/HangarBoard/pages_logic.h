@@ -481,6 +481,7 @@ struct TodoItem {
   std::string title, type, due;            // due = the due date ("2027-03-01"), or empty
   double dueHobbs = 0, hoursLeft = 0;      // due at this Hobbs time (0 = none); hours left when the Hobbs time is known
   bool hasLeft = false, late = false; double rank = 0;
+  bool mine = false;                       // typed on the board's settings page, not from a connected list
 };
 // The To Do list sits beside the maintenance list in the same private GitHub repository, so the board
 // reads it with the link and key it already has: ".../contents/hangar-board.json" -> ".../contents/list.json".
@@ -560,9 +561,24 @@ inline bool parseTodo(In&& in, const std::vector<DueItem>& maint, double hobbs, 
   std::stable_sort(out.begin(), out.end(), [](const TodoItem& a, const TodoItem& b) { return a.rank < b.rank; });
   return true;
 }
+// The board's own list: every line not ticked off goes on the page, dated ones in date order among the connected
+// list's items and undated ones after them. Gives back how many were added.
+inline int addLocalTodo(const std::vector<TodoNote>& notes, long todayDays, std::vector<TodoItem>& out) {
+  int n = 0;
+  for (auto& nt : notes) {
+    if (nt.done || nt.text.empty()) continue;
+    TodoItem t; t.title = nt.text; t.mine = true; t.rank = 1e17; int y, m, d;
+    for (auto& ch : t.title) if (ch == '\n' || ch == '\r' || ch == '\t' || (unsigned char)ch > 126) ch = ' ';
+    if (parseDate(nt.due, y, m, d)) { long left = daysFromCivil(y, m, d) - todayDays; t.due = nt.due; t.late = left < 0; t.rank = (double)left; }
+    out.push_back(t); n++;
+  }
+  std::stable_sort(out.begin(), out.end(), [](const TodoItem& a, const TodoItem& b) { return a.rank < b.rank; });
+  return n;
+}
 // The line under a due-soon item: "OVERDUE Sep 30, 2026" or "due Mar 1, 2027 or at 63.3 Hobbs (3.2 hr left)".
 inline std::string todoDueText(const TodoItem& t) {
   std::string s; char b[48];
+  if (t.due.empty() && t.dueHobbs <= 0 && !t.hasLeft) return "";   // a line with no date
   if (!t.due.empty()) s = fmtDate(t.due);
   if (t.dueHobbs > 0 || t.hasLeft) {
     if (!s.empty()) s += " or ";
@@ -720,7 +736,7 @@ struct PageData {
   std::vector<NotamItem> notams; int notamTotal = 0; std::vector<std::string> notamFailed;
   std::vector<TfrItem> tfrs; std::vector<std::string> tfrStates; std::string tfrError;
   std::vector<HazardItem> hazards; std::string hazError;   // SIGMETs and G-AIRMETs near the listed airports
-  std::vector<TodoItem> todo; int todoSoon = 0, todoOpen = 0; bool todoSetUp = false;
+  std::vector<TodoItem> todo; int todoSoon = 0, todoOpen = 0, todoMine = 0; bool todoSetUp = false;   // todoMine: open lines from the board's own list
   std::vector<FuelPrice> fuel; std::string fuelDate; long todayDays = 0;
   std::vector<FlightRow> flights; bool mfbConnected = false;
   SunMoon sun; std::string sunWhere;                       // Sun and moon page, for the weather station
