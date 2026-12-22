@@ -197,6 +197,11 @@ int main() {
     configFromJson(pc, "{\"powerPin\":27}"); Config back; configFromJson(back, configToJson(pc));
     check("a chosen display power pin is kept", pc.powerPin == 27 && back.powerPin == 27); }
 
+  { std::vector<TfrItem> tf; std::vector<std::string> st = {"AZ"};
+    std::string raw = "\xEF\xBB\xBF" "1f\r\n[{\"notam_id\":\"6/1234\",\"type\":\"VIP\",\"state\":\"AZ\",\"description\":\"Tucson\",\"creation_date\":\"12/20/2026\"}]";
+    check("a TFR list with stray characters ahead of it is still read", parseTfrs(raw.substr(raw.find('[')), st, tf) && tf.size() == 1 && tf[0].id == "6/1234");
+    check("an unreadable TFR answer says how it began", tfrOddAnswer("<html>\nSign in") == "unexpected answer, 14 characters starting <html>?Sign in" && tfrOddAnswer("") == "unexpected answer, 0 characters starting with nothing"); }
+
   printf(failed ? "\n%d check(s) FAILED\n" : "\nAll extra-page checks passed\n", failed);
   return failed ? 1 : 0;
 }
