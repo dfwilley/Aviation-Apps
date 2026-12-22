@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.24.0";
+static const char* FW_VERSION = "1.24.1";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
