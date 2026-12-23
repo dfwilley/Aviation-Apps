@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.26.0";
+static const char* FW_VERSION = "1.26.1";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -73,6 +73,7 @@ bool epdRed = false;
 unsigned long lastUpdate = 0;
 unsigned long drawT0 = 0; long lastDrawMs = -1;   // how long the last screen draw took: tells whether the display answered
 bool wantUpdate = true, wantRestart = false, timeOk = false;
+bool clockMissed = false;          // the main screen was last worked out without the time; it is redone as soon as the time arrives (1.26.1)
 bool missedUpdate = false, missedFeed = false, missedMfb = false;   // skipped for lack of Wi-Fi; done as soon as it returns
 std::string lastMetarRaw, lastTafRaw, lastUpdatedText;
 // Extra pages: the push button (or the phone) moves to the next one; the main screen returns after cfg.pageMin minutes.
@@ -479,6 +480,7 @@ void feedCheck() {
 void doUpdate() {
   wantUpdate = false; lastUpdate = millis();
   if (!timeOk) startTime();
+  clockMissed = !timeOk;
   time_t now = time(nullptr); int off = tzOffsetMin(now);
   data.tail = cfg.tail; data.station = cfg.station;
 
@@ -1099,6 +1101,11 @@ void loop() {
     if (missedMfb) wantMfb = true;
     wantUpdate = true;
     missedUpdate = missedFeed = missedMfb = false;
+  }
+  static unsigned long lastClockCheck = 0;                     // the time servers can answer after the first screen is drawn
+  if (clockMissed && millis() - lastClockCheck > 15000) {
+    lastClockCheck = millis();
+    if (time(nullptr) >= 1700000000) { timeOk = true; wantUpdate = true; }   // doUpdate clears clockMissed and redraws the main screen with the date
   }
   if (wantOtaCheck) otaCheck();
   if (wantOta) otaRun();
