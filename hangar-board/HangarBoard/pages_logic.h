@@ -49,6 +49,15 @@ inline int backPinFor(const Config& c, int board) {
   p = freeInputPin(c, board, p);
   return p >= 0 && p == buttonPinFor(c, board) ? -1 : p;
 }
+// A pin held low to stand in for a ground pin, for the page switch or button only (it carries next to no current; the
+// display's ground must be a real GND pin). Never a pin the display, its power, the button or the back pin uses, and on an
+// ESP32 never 34 to 39, which can only read.
+inline int gndPinFor(const Config& c, int board) {
+  int p = freeInputPin(c, board, c.gndPin);
+  if (p < 0 || p == c.powerPin || p == buttonPinFor(c, board) || p == backPinFor(c, board)) return -1;
+  if (board != BOARD_PICO_W && p >= 34) return -1;
+  return p;
+}
 // The page that is `steps` away, forwards (positive) or backwards (negative), going round the end.
 // "off" has one bit for each extra page the owner has switched off on the settings page (bit 1 Weather ... bit 8 Pilot currency).
 // The main screen can't be switched off.

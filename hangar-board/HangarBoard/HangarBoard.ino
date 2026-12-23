@@ -55,7 +55,7 @@ static const char* HB_BOARD_NAME = "esp32s3";
 static const int HB_BOARD = BOARD_ESP32;
 static const char* HB_BOARD_NAME = "esp32";
 #endif
-static const char* FW_VERSION = "1.25.0";
+static const char* FW_VERSION = "1.26.0";
 static const char* AP_NAME = "HangarBoard-Setup";
 
 Config cfg;
@@ -527,6 +527,8 @@ void HB_ISR onBack() {
   lastBackMs = t;
 }
 void setupButton() {
+  int gnd = gndPinFor(cfg, HB_BOARD);
+  if (gnd >= 0) { pinMode(gnd, OUTPUT); digitalWrite(gnd, LOW); }   // stands in for a ground pin for the switch
   btnPin = buttonPinFor(cfg, HB_BOARD);
   if (btnPin >= 0) {
     pinMode(btnPin, INPUT_PULLUP);                             // button between the pin and ground
@@ -764,12 +766,12 @@ void setupServer() {
     sendJson(s);
   });
   server.on("/api/config", HTTP_POST, []() {
-    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin, oldBack = cfg.backPin, oldBackMode = cfg.backMode, oldPower = cfg.powerPin;
+    int oldPanel = cfg.panel, oldPreset = cfg.pinPreset, op[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi}, oldBtn = cfg.buttonPin, oldBack = cfg.backPin, oldBackMode = cfg.backMode, oldPower = cfg.powerPin, oldGnd = cfg.gndPin;
     std::string oldTz = cfg.tz;
     if (!configFromJson(cfg, std::string(server.arg("plain").c_str()), HB_BOARD)) { sendJson("{\"ok\":false}", 400); return; }
     saveConfig();
     int np[6] = {cfg.cs, cfg.dc, cfg.rst, cfg.busy, cfg.sck, cfg.mosi};
-    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin || oldBack != cfg.backPin || oldBackMode != cfg.backMode || oldPower != cfg.powerPin;
+    bool restart = oldPanel != cfg.panel || oldPreset != cfg.pinPreset || memcmp(op, np, sizeof op) != 0 || oldBtn != cfg.buttonPin || oldBack != cfg.backPin || oldBackMode != cfg.backMode || oldPower != cfg.powerPin || oldGnd != cfg.gndPin;
     if (oldTz != cfg.tz) { setenv("TZ", cfg.tz.c_str(), 1); tzset(); }
     sendJson(restart ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":true,\"restart\":false}");
     if (restart) wantRestart = true; else wantUpdate = true;
@@ -790,7 +792,7 @@ void setupServer() {
   server.on("/api/status", HTTP_GET, []() {
     JsonDocument d; d["updated"] = lastUpdatedText; d["wxError"] = data.wxError; d["metar"] = lastMetarRaw; d["taf"] = lastTafRaw;
     d["ip"] = WiFi.localIP().toString().c_str(); d["version"] = FW_VERSION; d["board"] = HB_BOARD_NAME;
-    d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin;
+    d["page"] = pageName(curPage); d["buttonPin"] = btnPin; d["backPin"] = backPin; d["gndPin"] = gndPinFor(cfg, HB_BOARD);
     d["drawMs"] = lastDrawMs; d["busyPin"] = cfg.busy; d["busyNow"] = (int)digitalRead(cfg.busy);
     d["backNow"] = backPin >= 0 && cfg.backMode == 0 && digitalRead(backPin) == LOW;
     std::string s; serializeJson(d, s); sendJson(s);

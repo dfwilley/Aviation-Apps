@@ -201,6 +201,11 @@ int main() {
     check("a web page or another file is not a To Do list", !parseTodo("<html>Sign in</html>", maint, 13.3, today, t2, s3, o3) && !parseTodo("{\"schema\":1}", maint, 13.3, today, t2, s3, o3)); }
   check("the button order: weather, TFRs, flights, fuel, To Do, sun and moon, outlook, currency", PAGE_COUNT == 9 && PAGE_SUN == 6 && PAGE_OUTLOOK == 7 && PAGE_CURRENCY == 8 && std::string(pageName(PAGE_CURRENCY)) == "Pilot currency" && std::string(pageName(PAGE_NOTAM)) == "TFRs" && PAGE_FLIGHTS == 3 && PAGE_FUEL == 4 && PAGE_TODO == 5);
 
+  { Config gc; check("no switch ground pin unless one is chosen", gc.gndPin == -1 && gndPinFor(gc, BOARD_ESP32) == -1);
+    configFromJson(gc, "{\"gndPin\":26,\"buttonPin\":25,\"backPin\":27}"); Config back; configFromJson(back, configToJson(gc));
+    check("a chosen switch ground pin is kept and used", back.gndPin == 26 && gndPinFor(back, BOARD_ESP32) == 26);
+    Config g2 = back; g2.backPin = 26; Config g3 = back; g3.powerPin = 26; Config g4 = back; g4.gndPin = g4.cs; Config g5 = back; g5.gndPin = 35;
+    check("the switch ground pin gives way to the button, back, power and display pins, and to a read-only pin", gndPinFor(g2, BOARD_ESP32) == -1 && backPinFor(g2, BOARD_ESP32) == 26 && gndPinFor(g3, BOARD_ESP32) == -1 && gndPinFor(g4, BOARD_ESP32) == -1 && gndPinFor(g5, BOARD_ESP32) == -1); }
   { Config pc; check("no display power pin unless one is chosen", pc.powerPin == -1 && configToJson(pc).find("\"powerPin\":-1") != std::string::npos);
     configFromJson(pc, "{\"powerPin\":27}"); Config back; configFromJson(back, configToJson(pc));
     check("a chosen display power pin is kept", pc.powerPin == 27 && back.powerPin == 27); }
