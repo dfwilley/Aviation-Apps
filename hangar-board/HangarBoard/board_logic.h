@@ -157,6 +157,7 @@ struct Config {
   std::string feedUrl;           // private Dropbox link to "Hangar Board Data.json", written daily from the maintenance database
   std::string feedDate;          // the day that file was made, as last read
   std::string pageIds;           // airports for the extra pages (weather, NOTAMs, TFRs, fuel), e.g. "KTUS KRYN KAVQ"
+  int gndPin = -1;               // a pin held low to stand in for a ground pin for the page switch or button (1.26); -1 none
   int powerPin = -1;             // a pin held high to switch the display's power on (the PWR pin of Waveshare's e-Paper Driver HAT); -1 none
   int buttonPin = -2;            // push button that steps through the extra pages: -2 the board's usual pin, -1 none
   int backPin = -2;              // second input for stepping backwards: -2 the board's usual pin (Pico W: GP14), -1 none
@@ -216,7 +217,7 @@ inline std::string configToJson(const Config& c) {
   d["refreshMin"] = c.refreshMin; d["daCaution"] = c.daCaution; d["staleMin"] = c.staleMin;
   d["tach"] = c.tach; d["tachDate"] = c.tachDate; d["note"] = c.note;
   d["feedUrl"] = c.feedUrl; d["feedDate"] = c.feedDate;
-  d["powerPin"] = c.powerPin; d["pageIds"] = c.pageIds; d["pagesOff"] = c.pagesOff; d["pageOrder"] = c.pageOrder; d["logbook"] = c.logbook; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
+  d["powerPin"] = c.powerPin; d["gndPin"] = c.gndPin; d["pageIds"] = c.pageIds; d["pagesOff"] = c.pagesOff; d["pageOrder"] = c.pageOrder; d["logbook"] = c.logbook; d["buttonPin"] = c.buttonPin; d["backPin"] = c.backPin; d["backMode"] = c.backMode; d["pageMin"] = c.pageMin;
   JsonArray td = d["todo"].to<JsonArray>();
   for (auto& n : c.todo) { JsonObject o = td.add<JsonObject>(); o["text"] = n.text; if (!n.due.empty()) o["due"] = n.due; if (n.done) o["done"] = true; }
   JsonArray a = d["items"].to<JsonArray>();
@@ -254,6 +255,7 @@ inline bool configFromJson(Config& c, const std::string& js, int board = BOARD_E
   if (!d["pagesOff"].isNull()) c.pagesOff = d["pagesOff"].as<int>() & 0x1FE;
   if (d["pageOrder"].is<const char*>()) { c.pageOrder = d["pageOrder"].as<std::string>(); if (c.pageOrder.size() > 12) c.pageOrder.clear(); }
   if (!d["logbook"].isNull()) c.logbook = std::max(0, std::min(3, d["logbook"].as<int>()));
+  if (!d["gndPin"].isNull()) c.gndPin = std::max(-1, std::min(48, d["gndPin"].as<int>()));
   if (!d["powerPin"].isNull()) c.powerPin = std::max(-1, std::min(48, d["powerPin"].as<int>()));
   if (!d["buttonPin"].isNull()) c.buttonPin = std::max(-2, std::min(48, d["buttonPin"].as<int>()));
   if (!d["backPin"].isNull()) c.backPin = std::max(-2, std::min(48, d["backPin"].as<int>()));
