@@ -42,7 +42,7 @@
    "name": "Eloy Municipal",
    "fbo": "Bel America",
    "self": 6.95,
-   "posted": "2026-12-11"
+   "posted": "2026-12-30"
   },
   {
    "id": "KOLS",
@@ -56,7 +56,7 @@
    "fbo": "City of Sierra Vista",
    "self": 7.12,
    "full": 7.32,
-   "posted": "2026-12-17"
+   "posted": "2026-12-30"
   },
   {
    "id": "KCGZ",
@@ -72,5 +72,5 @@
    "self": 6.22
   }
  ],
- "fuelCheckedAt": "2026-12-29T12:08:54Z"
+ "fuelCheckedAt": "2026-12-31T12:08:03Z"
 }
