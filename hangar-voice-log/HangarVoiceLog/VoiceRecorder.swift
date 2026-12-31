@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 
 /// Records and plays back voice notes.
 @MainActor
@@ -45,6 +46,8 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioPlayerDelegate {
             }
             self.recorder = recorder
             isRecording = true
+            // Keep the screen on: the phone locking itself would stop the recording.
+            UIApplication.shared.isIdleTimerDisabled = true
             elapsed = 0
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
                 Task { @MainActor in
@@ -63,6 +66,7 @@ final class VoiceRecorder: NSObject, ObservableObject, AVAudioPlayerDelegate {
         timer?.invalidate()
         timer = nil
         isRecording = false
+        UIApplication.shared.isIdleTimerDisabled = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
