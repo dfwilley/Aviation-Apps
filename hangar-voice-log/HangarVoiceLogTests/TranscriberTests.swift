@@ -83,11 +83,11 @@ final class TranscriberTests: XCTestCase {
         XCTAssertEqual(joiner.text, "Performed a new weight and balance after painting the aircraft New empty weight is 1272 pounds And CG position is 80.89 inches")
     }
 
-    func testAShortFirstPartIsKept() {
+    func testAnEarlyGuessIsReplacedNotKept() {
         var joiner = TranscriptJoiner()
-        joiner.add("Changed the oil.")
-        joiner.add("Safety")
-        joiner.add("Safety wired the filter.")
-        XCTAssertEqual(joiner.text, "Changed the oil. Safety wired the filter.")
+        joiner.add("Change")
+        joiner.add("Changed the oil")
+        joiner.add("Changed the oil and filter.")
+        XCTAssertEqual(joiner.text, "Changed the oil and filter.")
     }
 }

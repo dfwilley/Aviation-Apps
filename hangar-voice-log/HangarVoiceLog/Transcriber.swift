@@ -223,12 +223,13 @@ struct TranscriptJoiner {
         // The same opening words mean the recognizer is revising what it had, not starting over.
         // (Its running results can carry a start time of zero and the settled one the real time,
         // so the times alone can't be trusted.)
-        let shared = min(3, oldWords.count, newWords.count)
-        if shared > 0, Array(oldWords.prefix(shared)) == Array(newWords.prefix(shared)) { return false }
+        let old = oldWords.joined(separator: " "), fresh = newWords.joined(separator: " ")
+        let shared = min(8, old.count, fresh.count)
+        if shared > 0, old.prefix(shared) == fresh.prefix(shared) { return false }
         // The new text begins later in the recording than the text we had.
         if let was = currentStart, let now = startsAt, now > was + 1 { return true }
-        // Or it opens differently and is shorter than what we had.
-        return newWords.count < oldWords.count
+        // Or it opens differently from a text long enough to have settled.
+        return oldWords.count >= 4
     }
 
     /// The words of a text in lower case with punctuation removed, for comparing.
