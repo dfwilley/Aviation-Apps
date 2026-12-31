@@ -203,17 +203,39 @@ struct TranscriptJoiner {
     }
 
     var text: String {
-        (kept + [current]).filter { !$0.isEmpty }.joined(separator: " ")
+        // A piece that the next piece repeats or continues is the same words heard twice; say them once.
+        let pieces = (kept + [current]).filter { !$0.isEmpty }
+        var out: [String] = []
+        for (index, piece) in pieces.enumerated() {
+            if index + 1 < pieces.count {
+                let mine = Self.words(piece), next = Self.words(pieces[index + 1])
+                if mine.count <= next.count, Array(next.prefix(mine.count)) == mine { continue }
+            }
+            out.append(piece)
+        }
+        return out.joined(separator: " ")
     }
 
     private func startedOver(_ new: String, startsAt: TimeInterval?) -> Bool {
         guard !current.isEmpty else { return false }
+        let oldWords = Self.words(current)
+        let newWords = Self.words(new)
+        // The same opening words mean the recognizer is revising what it had, not starting over.
+        // (Its running results can carry a start time of zero and the settled one the real time,
+        // so the times alone can't be trusted.)
+        let old = oldWords.joined(separator: " "), fresh = newWords.joined(separator: " ")
+        let shared = min(8, old.count, fresh.count)
+        if shared > 0, old.prefix(shared) == fresh.prefix(shared) { return false }
         // The new text begins later in the recording than the text we had.
         if let was = currentStart, let now = startsAt, now > was + 1 { return true }
-        // Or it is suddenly much shorter and doesn't begin the same way.
-        let oldWords = current.split(separator: " ")
-        let newWords = new.split(separator: " ")
-        guard oldWords.count >= 4, newWords.count * 2 <= oldWords.count else { return false }
-        return !current.lowercased().hasPrefix(new.lowercased().prefix(12))
+        // Or it opens differently from a text long enough to have settled.
+        return oldWords.count >= 4
+    }
+
+    /// The words of a text in lower case with punctuation removed, for comparing.
+    private static func words(_ text: String) -> [String] {
+        text.lowercased().split(separator: " ").map { word in
+            String(word.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        }.filter { !$0.isEmpty }
     }
 }
